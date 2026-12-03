@@ -28,7 +28,7 @@ for cls in (T7Splash, T7Dashboard, S.T7Repair, S.T7Sort, S.T7Locks, S.T7Clean, S
     if "list" in scr:
         for r in scr["list"].list:
             for it in r[1:]:
-                if "png" in it:
+                if "png" in it and str(it["png"]).startswith(IMG_DIR):
                     n += 1
                     im = Image.open(it["png"]).size
                     if abs(it["size"][0]-im[0]) > 1 or abs(it["size"][1]-im[1]) > 1:

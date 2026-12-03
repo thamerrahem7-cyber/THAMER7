@@ -80,6 +80,8 @@ COUNTRIES = [
 		u"djazairia الجزائريه canal algerie"),
 	("MA", u"المغرب", "Morocco", u"maroc morocco المغرب المغربيه 2m medi1 aoula الاولى arryadia tamazight"),
 	("SD", u"السودان", "Sudan", u"sudan السودان blue nile"),
+	("MR", u"موريتانيا", "Mauritania", u"mauritanie mauritania موريتانيا الموريتانيه mouritaniya chinguit شنقيط"),
+	("SO", u"الصومال", "Somalia", u"somali somalia الصومال الصوماليه"),
 	("TR", u"تركيا", "Turkey", u"turk trt turkiye türk kanal d atv"),
 	("IR", u"إيران", "Iran", u"iran irib ایران alalam العالم kawthar الكوثر press tv"),
 	("INT", u"دولية", "International", u"bbc cnn france 24 dw rt euronews bloomberg cnbc alhurra الحره "
@@ -104,7 +106,7 @@ MULTI = [u"ad sport", u"ad sports", u"abu dhabi", u"sky news", u"bbc arabic", u"
 
 def _phrases(text):
 	norm = normalize(text)
-	multi = [normalize(m) for m in MULTI]
+	multi = sorted(set(normalize(m) for m in MULTI), key=lambda m: -len(m))  # longest phrase wins
 	found = []
 	for m in multi:
 		if m and (u" " + m + u" ") in (u" " + norm + u" "):

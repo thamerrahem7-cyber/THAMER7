@@ -248,12 +248,17 @@ class LameDB(object):
 		db = cls()
 		p5 = os.path.join(etc_dir, "lamedb5")
 		p4 = os.path.join(etc_dir, "lamedb")
-		if os.path.exists(p4):
-			db.parse_v4(_read(p4))
-			db.path = p4
-		elif os.path.exists(p5):
-			db.parse_v5(_read(p5))
-			db.path = p5
+		# use whichever file Enigma2 wrote last (images differ in which one they keep up to date)
+		have = [p for p in (p4, p5) if os.path.exists(p)]
+		if not have:
+			return db
+		path = max(have, key=lambda p: (os.path.getmtime(p), p == p4))
+		text = _read(path)
+		if text.lstrip().startswith("eDVB services /5/"):
+			db.parse_v5(text)
+		else:
+			db.parse_v4(text)
+		db.path = path
 		return db
 
 	@classmethod

@@ -42,6 +42,9 @@ class Hooks(object):
 	def notify(self, text):
 		pass
 
+	def service_name(self, ref):
+		return None
+
 	def report(self, url, payload):
 		pass
 
@@ -84,6 +87,7 @@ class Engine(object):
 		if not force and self.db is not None and sig == getattr(self, "_sig", None):
 			return False
 		self._sig = sig
+		self._picons = None
 		self.db = LameDB.load(self.etc)
 		self.tv = load_all(self.etc, "tv")
 		self.radio = load_all(self.etc, "radio")
@@ -128,12 +132,56 @@ class Engine(object):
 			if svc:
 				return svc.name
 			info = self.store["names"].get(key_str(entry.key)) if entry.key else None
-			return (info[0] if info else None) or entry.desc or u"?"
+			name = (info[0] if info else None) or entry.desc
+			return name or self.hooks.service_name(entry.ref) or u"?"
 		if entry.kind == "marker":
 			return entry.marker_text
 		if entry.kind == "iptv":
-			return entry.iptv_name
-		return entry.desc or u""
+			return entry.iptv_name or self.hooks.service_name(entry.ref) or u""
+		return entry.desc or self.hooks.service_name(entry.ref) or u""
+
+	# ---------------- channel logos (picons)
+	def _picon_index(self):
+		idx = getattr(self, "_picons", None)
+		if idx is None:
+			idx = {}
+			for d in paths.picon_dirs():
+				try:
+					for fn in os.listdir(d):
+						if fn.endswith(".png"):
+							idx.setdefault(fn[:-4].lower(), os.path.join(d, fn))
+				except OSError:
+					pass
+			self._picons = idx
+		return idx
+
+	def picon_for(self, entry, name=None):
+		"""Path of the channel's picon on the receiver (by service reference, then by name), or None."""
+		idx = self._picon_index()
+		if not idx or not entry.ref:
+			return None
+		from .remap import picon_name
+		for t1 in (False, True):
+			pn = picon_name(entry.ref, t1)
+			if pn and pn.lower() in idx:
+				return idx[pn.lower()]
+		nm = name or self.name_of(entry)
+		if nm:
+			snp = nm.lower().replace("&", "and").replace("+", "plus").replace("*", "star")
+			snp = "".join(c for c in snp if c.isalnum() and ord(c) < 128)
+			if snp and snp in idx:
+				return idx[snp]
+		return None
+
+	def tags_of(self, entry):
+		"""(category, country, lang, hd, position) for a bouquet entry."""
+		if entry.kind == "service" and entry.key:
+			svc = self.db.get(entry.key)
+			if svc:
+				t = self.classifier.classify(svc.name, svc.provider, svc.stype, entry.key)
+				return t, svc.pos
+		t = self.classifier.classify(self.name_of(entry), "", 1, None)
+		return t, None
 
 	def _finish(self, action, summary, sid, details=None):
 		self.store.save(force=True)
@@ -237,6 +285,131 @@ class Engine(object):
 				hb.entries.append(e.clone())
 		hb.save(path)
 		ensure_in_index(self.etc, HIDDEN_FILE, top=False)
+
+	# ---------------- one-press sorting
+	def counts(self, filename):
+		"""How many channels of each country / type / satellite the bouquet has."""
+		key = (filename, self.stamp())
+		if getattr(self, "_counts", (None,))[0] == key:
+			return self._counts[1]
+		b = self.bouquet(filename)
+		out = {"country": {}, "category": {}, "sat": {}}
+		for e in (b.entries if b else []):
+			if e.kind not in ("service", "iptv"):
+				continue
+			t, pos = self.tags_of(e)
+			for k, v in (("country", t.country), ("category", t.category), ("sat", pos)):
+				out[k][v] = out[k].get(v, 0) + 1
+		self._counts = (key, out)
+		return out
+
+	def front(self, filename, countries=(), categories=(), sats=(), label=None, inner="original"):
+		"""Move the chosen countries / types (optionally only on some satellites) to the top in one go."""
+		sections = []
+		scope = {"sats": list(sats)} if sats else {}
+		for c in (list(countries) or [None]):
+			for cat in (list(categories) or [None]):
+				sec = dict(scope)
+				if c:
+					sec["country"] = c
+				if cat:
+					sec["category"] = cat
+				if c or cat:
+					sections.append(sec)
+		if not sections:
+			for p in sats:
+				sections.append({"sat": p})
+		sections.append({"rest": True})
+		res = self.sort_preview(filename, {"sections": sections, "markers": "none", "inner": inner, "markers_flow": True})
+		if res is None:
+			return None
+		if res.moved:
+			self.apply_sort(filename, res, label or _("sort_title"))
+		return {"front": len(res.front), "names": res.front[:8], "moved": len(res.moved), "locked": res.locked}
+
+	def sort_by_watching(self, filename):
+		res = self.sort_preview(filename, {"levels": [], "inner": "popular", "markers": "none", "markers_flow": True})
+		watched = sum(1 for e in res.entries if e.kind == "service" and e.key and
+			self.store["watch"].get(key_str(e.key), {}).get("t", 0) > 0) if res else 0
+		if res and res.moved:
+			self.apply_sort(filename, res, _("q_watch"))
+		return {"front": watched, "moved": len(res.moved) if res else 0,
+			"names": [self.name_of(e) for e in (res.entries if res else []) if e.kind == "service"][:min(8, watched)]}
+
+	def smart_auto(self, filename):
+		"""Your countries first, then every type in order, most watched first inside each group, with headers."""
+		mine = list(self.settings.get("countries") or [])[:3]
+		sections = [{"country": c} for c in mine] + [{"rest": True, "levels": ["category"]}]
+		res = self.sort_preview(filename, {"sections": sections, "markers": "top", "inner": "popular"})
+		if res and res.changed:
+			self.apply_sort(filename, res, _("q_auto"))
+		return {"front": len(res.front) if res else 0, "moved": len(res.moved) if res else 0,
+			"names": (res.front if res else [])[:8]}
+
+	def sink_dead(self, filename):
+		"""Move channels that are missing or keep failing to the end of the list."""
+		b = self.bouquet(filename)
+		if not b:
+			return 0
+		dead = set(d["ref"] for d in self.dead() if d["bouquet"] == filename)
+		if not dead:
+			return 0
+		sid = self.backups.snapshot(_("q_sink"))
+		keep = [e for e in b.entries if e.ref not in dead]
+		b.entries = keep + [e for e in b.entries if e.ref in dead]
+		b.save()
+		self._finish("sort", _("q_sink") + u" · " + b.display_name(), sid)
+		return len(dead)
+
+	def lock_top_watched(self, filename, n=10):
+		b = self.bouquet(filename)
+		if not b:
+			return 0
+		present = [e for e in b.entries if e.kind == "service" and e.key]
+		ranked = sorted(present, key=lambda e: -self.store["watch"].get(key_str(e.key), {}).get("t", 0))
+		done = 0
+		for e in ranked[:n]:
+			if self.store["watch"].get(key_str(e.key), {}).get("t", 0) <= 0:
+				break
+			self.store.set_lock(filename, key_str(e.key), True)
+			done += 1
+		self.store.save(force=True)
+		return done
+
+	def unlock_all(self, filename):
+		n = len(self.store.locks_for(filename))
+		self.store["locks"][filename] = []
+		self.store.save(force=True)
+		return n
+
+	def bulk(self, ops, label):
+		"""Several bouquet edits under one snapshot. ops: [(filename, op, ref, new_ref)]"""
+		if not ops:
+			return 0
+		sid = self.backups.snapshot(label)
+		touched = {}
+		for fn, op, ref, new in ops:
+			b = self.bouquet(fn)
+			if not b:
+				continue
+			touched[fn] = b
+			if op == "remove":
+				refs = set(ref) if isinstance(ref, (list, tuple, set)) else set([ref])
+				b.entries = [e for e in b.entries if e.ref not in refs]
+			elif op == "replace":
+				for e in b.entries:
+					if e.ref == ref:
+						e.ref = new
+						svc = self.db.get(parse_ref(new))
+						if e.desc is not None and svc:
+							e.desc = svc.name
+			elif op == "add":
+				if not any(e.ref == ref for e in b.entries):
+					b.entries.append(Entry("service", ref))
+		for b in touched.values():
+			b.save()
+		self._finish("clean", label, sid, {"ops": len(ops)})
+		return len(ops)
 
 	def parse_command(self, text):
 		recipe, summary, unknown = nlcmd.parse(text)

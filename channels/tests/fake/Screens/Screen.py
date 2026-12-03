@@ -13,3 +13,6 @@ class Screen(dict):
         for f in list(s.onClose):
             f()
         s.deleteGUIScreen()
+        cb = s.__dict__.get("_t7cb")
+        if cb:
+            cb(*a)

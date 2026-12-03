@@ -90,6 +90,7 @@ class FakeSession(object):
 				cb()
 			return None
 		scr = cls(self, *a, **k)
+		scr.__dict__["_t7cb"] = cb
 		show(scr)
 		return scr
 
@@ -157,15 +158,51 @@ class UITests(unittest.TestCase):
 	def test_3_sort(self):
 		from THAMER7.ui.screens import T7Sort
 		s = show(T7Sort(self.session))
-		s["list"].moveToIndex(1)  # country then type
-		s.choose()
-		enigma.run_timers()
+		self.assertTrue(s["list"].specs[0].kw.get("header"))
+		for i, m in enumerate(s.meta):               # every option can be chosen without errors
+			if m is None or m[0] in ("pick",):
+				continue
+			s["list"].moveToIndex(i)
+			s.choose()
+			enigma.run_timers()
 		self.assertIn("T7Preview", self.session.opened)
-		s.type_command()
-		enigma.run_timers()
-		s["list"].moveToIndex(len(s.meta) - 1)
-		s.choose()
 		self.assertIn("T7CountryOrder", self.session.opened)
+		self.assertIn("MessageBox", self.session.opened)
+
+	def test_3b_pickers(self):
+		from THAMER7.ui.screens import T7Pick
+		eng = self.eng()
+		f = "userbouquet.favourites.tv"
+		sess = FakeSession()
+		p = show(T7Pick(sess, "country", f))
+		self.assertEqual(p.options[0][0], "IQ")            # the country with most channels comes first
+		self.assertTrue(p["list"].specs[0].kw.get("flag"))
+		p.ok()                                              # one press: Iraq first on all satellites
+		enigma.run_timers()
+		names = [eng.name_of(e) for e in eng.bouquet(f).entries if e.kind == "service"]
+		self.assertIn(names[0], ("Al Iraqiya", "Al Sharqiya", "Iraqia Sport", "Rudaw", "Karbala TV", "Al Sumaria"))
+		# several countries + one satellite
+		p["list"].moveToIndex(1)
+		p.mark()
+		p["list"].moveToIndex(0)
+		p.mark()
+		self.assertEqual(len(p.marked), 2)
+		p.go()                                              # opens the satellite scope picker
+		scope = [x for x in sess.opened if x == "T7Pick"]
+		self.assertEqual(len(scope), 1)
+		t = show(T7Pick(sess, "category", f))
+		t.mark_all()
+		self.assertTrue(len(t.marked) >= 3)
+		sp = show(T7Pick(sess, "satfirst", f))
+		sp.ok()
+		enigma.run_timers()
+		sc = show(T7Pick(sess, "scope", f))
+		self.assertEqual(sc.marked, ["ALL"])
+		sc["list"].moveToIndex(1)
+		sc.mark()
+		self.assertEqual(sc.marked, [sc.options[1][0]])
+		sc.go()
+		self.assertEqual(sc.closed, ([sc.options[1][0]],))
 
 	def test_4_preview_apply(self):
 		from THAMER7.ui.screens import T7Preview
@@ -182,16 +219,21 @@ class UITests(unittest.TestCase):
 	def test_5_locks_clean(self):
 		from THAMER7.ui.screens import T7Locks, T7Clean, T7CountryOrder
 		l = show(T7Locks(self.session))
-		idx = [i for i, e in enumerate(l.entries) if e.kind == "service"][0]
+		idx = [i for i, e in enumerate(l.entries) if e is not None and e.kind == "service"][0]
 		l["list"].moveToIndex(idx)
 		before = len(self.eng().store.locks_for(l.bq))
 		l.toggle()
 		self.assertEqual(abs(len(self.eng().store.locks_for(l.bq)) - before), 1)
 		self.assertIn(i18n.S["locked"][0], l["subtitle"].getText())
+		l.lock_top()
+		l.unlock_all()
 		c = show(T7Clean(self.session))
 		for _i in range(6):
 			c.switch_tab(1)
-			c.act()
+			c.mark()
+			c.mark_all()
+			c.do_marked()
+		c.clean_all()
 		enigma.run_timers()
 		co = show(T7CountryOrder(self.session))
 		co["list"].moveToIndex(3)

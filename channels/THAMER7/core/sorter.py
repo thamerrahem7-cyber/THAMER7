@@ -29,7 +29,7 @@ DEFAULT_COUNTRY_ORDER = ["IQ", "SA", "AE", "KW", "QA", "BH", "OM", "EG", "JO", "
 
 
 class Item(object):
-	__slots__ = ("entry", "idx", "name", "tags", "pos", "keystr", "watch")
+	__slots__ = ("entry", "idx", "name", "tags", "pos", "keystr", "watch", "marker")
 
 
 def _order_index(value, order):
@@ -41,6 +41,8 @@ def _order_index(value, order):
 
 def _level_value(item, level, recipe):
 	t = item.tags
+	if t is None:
+		return None, 10 ** 6
 	if level == "category":
 		return t.category, _order_index(t.category, recipe.get("category_order") or CATEGORY_CODES)
 	if level == "country":
@@ -73,11 +75,15 @@ def _label(level, value, lang):
 def _match_section(item, sec):
 	if sec.get("rest"):
 		return True
+	if item.marker:
+		return False
 	t = item.tags
 	for field in ("category", "country", "lang"):
 		if field in sec and getattr(t, field) != sec[field]:
 			return False
 	if "sat" in sec and item.pos != sec["sat"]:
+		return False
+	if sec.get("sats") and item.pos not in sec["sats"]:
 		return False
 	if "hd" in sec and bool(t.hd) != bool(sec["hd"]):
 		return False
@@ -143,6 +149,7 @@ class SortResult(object):
 		self.removed_markers = 0
 		self.added_markers = 0
 		self.locked = 0
+		self.front = []   # names of the channels placed at the front by "X first" sections
 
 	@property
 	def changed(self):
@@ -173,13 +180,18 @@ def sort_bouquet(bouquet, db, classifier, recipe, locks=(), watch=None, lang="ar
 	items = []
 	for idx, e in enumerate(kept):
 		ks = key_str(e.key) if e.kind == "service" and e.key else None
+		if e.kind == "marker" and recipe.get("markers_flow"):
+			it = Item()
+			it.entry, it.idx, it.name, it.tags, it.pos, it.keystr, it.watch, it.marker = e, idx, e.marker_text, None, None, None, -1, True
+			items.append(it)
+			continue
 		if e.kind in ("other", "bouquet", "marker") or (ks and ks in locks):
 			fixed[idx] = e
 			if ks and ks in locks:
 				res.locked += 1
 			continue
 		it = Item()
-		it.entry, it.idx = e, idx
+		it.entry, it.idx, it.marker = e, idx, False
 		svc = db.get(e.key) if e.kind == "service" else None
 		if svc:
 			it.name, it.pos = svc.name, svc.pos
@@ -214,6 +226,8 @@ def sort_bouquet(bouquet, db, classifier, recipe, locks=(), watch=None, lang="ar
 			if not taken:
 				continue
 			remaining = [it for it in remaining if it not in taken]
+			if not sec.get("rest"):
+				res.front.extend(it.name for it in _inner_sort(list(taken), recipe))
 			lv = sec.get("levels", [])
 			if sec.get("rest") and lv:
 				_group(taken, lv, recipe, lang, [], 0, out, markers_mode)

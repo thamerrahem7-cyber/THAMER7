@@ -103,6 +103,14 @@ class E2Hooks(Hooks):
 			rt.saveTimer()
 		return count
 
+	def service_name(self, ref):
+		try:
+			from ServiceReference import ServiceReference
+			n = ServiceReference(ref).getServiceName()
+			return n.replace("\xc2\x86", "").replace("\xc2\x87", "") if n else None
+		except Exception:
+			return None
+
 	def notify(self, text):
 		try:
 			from Tools import Notifications

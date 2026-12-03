@@ -25,7 +25,7 @@ CARDS = [
 ]
 
 # big / header tiles
-CARD_TILES = [(g, c) for _i, g, c in CARDS] + [("flag", "teal"), ("sort", "teal")]
+CARD_TILES = [(g, c) for _i, g, c in CARDS] + [("flag", "teal"), ("sort", "teal"), ("globe", "teal")]
 
 # list row icons (soft tiles)
 ROW_ICONS = [
@@ -37,18 +37,19 @@ ROW_ICONS = [
 	("copy", "gold"), ("hd", "teal"), ("plus", "green"), ("trend", "orange"),
 	("check", "green"), ("dish", "blue"), ("warn", "gold"), ("warn", "red"), ("chart", "teal"), ("chart", "red"),
 	("chart", "blue"), ("chart", "green"), ("chart", "gold"), ("chart", "grey"),
+	("list", "blue"), ("globe", "blue"), ("tv", "pink"), ("star", "orange"), ("live", "red"), ("down", "gold"),
 	("moon", "pink"), ("calendar", "pink"), ("live", "red"), ("clock", "teal"), ("clock", "grey"), ("tv", "violet"),
 	("star", "gold"), ("wrench", "violet"), ("sort", "teal"), ("undo", "gold"), ("sync", "blue"),
 ]
 
 CHIP_ICONS = [("tv", "violet"), ("x", "red"), ("warn", "gold"), ("copy", "teal")]
 
-RADIUS = {"panel": 30, "chip": 20, "infobar": 26, "cfgpanel": 26}
+RADIUS = {"picon_bg": 12, "panel": 30, "chip": 20, "infobar": 26, "cfgpanel": 26}
 for _cid, _g, _c in CARDS:
 	RADIUS["card_%s_r" % _c] = 30
 	RADIUS["card_%s_l" % _c] = 30
 
-GLASS = [("panel", (1760, 170), None, "tr"), ("chip", CHIP, None, "tr"), ("infobar", (1760, 104), None, "tr"), ("cfgpanel", (1760, 650), None, "tr")]
+GLASS = [("picon_bg", (108, 68), None, "tr"), ("panel", (1760, 170), None, "tr"), ("chip", CHIP, None, "tr"), ("infobar", (1760, 104), None, "tr"), ("cfgpanel", (1760, 650), None, "tr")]
 for _cid, _g, _c in CARDS:
 	GLASS.append(("card_%s_r" % _c, (CW, CH), _c, "tr"))
 	GLASS.append(("card_%s_l" % _c, (CW, CH), _c, "tl"))
@@ -70,3 +71,7 @@ SPLASH_BAR = (620, 10)
 # orbiting channel categories: (glyph, colour)
 SPLASH_ORBIT = [("ball", "red"), ("globe", "blue"), ("star", "gold"), ("film", "violet"),
 	("note", "pink"), ("moon", "green"), ("tv", "teal"), ("dish", "orange")]
+
+FLAG = (66, 44)      # flag in picker rows
+FLAG_S = (36, 24)    # small flag next to a channel's details
+PICON = (100, 60)    # channel logo slot in rows

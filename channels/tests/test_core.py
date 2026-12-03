@@ -89,7 +89,8 @@ def setup_fs():
 	with open(etc + "/userbouquet.favourites.tv", "w") as f:
 		f.write("\n".join(lines) + "\n")
 	iraqiya = ref_of(OLD[0])
-	open(ROOT + "/usr/share/enigma2/picon/" + picon_name(iraqiya) + ".png", "wb").write(b"PNG")
+	from PIL import Image as _I
+	_I.new("RGBA", (220, 132), (20, 90, 160, 255)).save(ROOT + "/usr/share/enigma2/picon/" + picon_name(iraqiya) + ".png")
 	with open(ROOT + "/etc/epgimport/custom.channels.xml", "w") as f:
 		f.write('<channels>\n<channel id="iraqiya.iq">%s</channel> <!-- Al Iraqiya -->\n</channels>\n' % iraqiya.lower())
 	with open(etc + "/timers.xml", "w") as f:
@@ -316,6 +317,108 @@ class EngineTests(unittest.TestCase):
 			z.writestr("../evil.tv", "x")
 			z.writestr("lamedb", "x")
 		self.assertEqual(sync.apply_bundle(buf.getvalue(), other), ["bouquets.tv"])
+
+
+class OnePressTests(unittest.TestCase):
+	def setUp(self):
+		self.etc = setup_fs()
+		rows = list(OLD) + [(0x0901, 0x01040000, 0x0010, 0x00AA, 1, "Iraqia Sport Arabsat", "IMN", 11900, 0),
+			(0x0902, 0x01040000, 0x0010, 0x00AA, 1, "Al Sharqiya Arabsat", "Sharqiya", 11900, 0)]
+		with open(self.etc + "/lamedb", "w") as f:
+			f.write(make_lamedb(rows))
+		with open(self.etc + "/userbouquet.favourites.tv", "a") as f:
+			f.write("#SERVICE %s\n#SERVICE %s\n" % (ref_of(rows[-2]), ref_of(rows[-1])))
+		self.eng = Engine(self.etc, ROOT + "/etc/enigma2/thamer7cm")
+		self.fav = "userbouquet.favourites.tv"
+
+	def names(self):
+		return [self.eng.name_of(e) for e in self.eng.bouquet(self.fav).entries if e.kind in ("service", "iptv")]
+
+	def test_country_first_all_and_one_satellite(self):
+		r = self.eng.front(self.fav, countries=["IQ"])
+		n = r["front"]
+		self.assertGreaterEqual(n, 6)
+		top = self.names()[:n]
+		self.assertIn("Al Sharqiya Arabsat", top)
+		self.assertIn("Rudaw", top)
+		self.assertNotIn("Spacetoon", top)
+		r = self.eng.front(self.fav, countries=["IQ"], sats=[0x104])     # Arabsat only
+		self.assertEqual(r["front"], 2)
+		self.assertEqual(sorted(self.names()[:2]), ["Al Sharqiya Arabsat", "Iraqia Sport Arabsat"])
+
+	def test_type_first_and_counts(self):
+		c = self.eng.counts(self.fav)
+		self.assertEqual(c["category"]["sports"], 3)
+		self.assertEqual(c["sat"][0x104], 2)
+		r = self.eng.front(self.fav, categories=["sports"])
+		self.assertEqual(r["front"], 3)
+		self.assertEqual(set(self.names()[:3]), {"AD Sports 1", "Iraqia Sport", "Iraqia Sport Arabsat"})
+		r = self.eng.front(self.fav, sats=[0x104])
+		self.assertEqual(r["front"], 2)
+
+	def test_multi_country_order_and_result_names(self):
+		r = self.eng.front(self.fav, countries=["SA", "AE"])
+		top = self.names()[:r["front"]]
+		self.assertEqual(top[:2], ["MBC 1 HD", "MBC 2"])         # Saudi first (MBC is Saudi)
+		self.assertEqual(top[-2:], ["AD Sports 1", "Abu Dhabi"])  # then the Emirates
+		kinds = [e.kind for e in self.eng.bouquet(self.fav).entries[:r["front"]]]
+		self.assertNotIn("marker", kinds)                        # the user's header moved down with its channels
+		self.assertEqual(r["names"][0], "MBC 1 HD")
+
+	def test_watch_auto_sink_locks_bulk(self):
+		self.eng.add_watch(key_str((0x0304, 0x0600, 2, NS)), "Spacetoon", 7200)
+		r = self.eng.sort_by_watching(self.fav)
+		self.assertEqual(self.names()[0], "Spacetoon")
+		self.assertEqual(r["front"], 1)
+		self.eng.smart_auto(self.fav)
+		ents = self.eng.bouquet(self.fav).entries
+		self.assertEqual(ents[0].kind, "marker")         # country header first
+		self.assertEqual(self.eng.lock_top_watched(self.fav, 10), 1)
+		self.assertEqual(self.eng.unlock_all(self.fav), 1)
+		dead_ref = ref_of(OLD[2])
+		for _i in range(3):
+			self.eng.zap_fail(dead_ref)
+		self.assertEqual(self.eng.sink_dead(self.fav), 1)
+		self.assertEqual(self.eng.bouquet(self.fav).entries[-1].ref, dead_ref)
+		n = self.eng.bulk([(self.fav, "remove", dead_ref, None), (self.fav, "remove", ref_of(OLD[15]), None)], "clean")
+		self.assertEqual(n, 2)
+		self.assertNotIn("Al Sharqiya News", self.names())
+
+
+class BigBouquetTests(unittest.TestCase):
+	def test_odd_entries_survive_sort_and_save(self):
+		"""Crash on the user's box: 1600-line bouquet with entries of unknown type."""
+		etc = setup_fs()
+		odd = ["#SERVICE 1:832:d:0:0:0:0:0:0:0:", "#SERVICE 1:0:1:0:0:0:0:0:0:0:", "#SERVICE 1:320:0:0:0:0:0:0:0:0:",
+			"#SERVICE 1:0:1:abc", "#SERVICE 2:0:1:0:0:0:0:0:0:0:/media/hdd/movie/x.ts", "#SORT 2"]
+		lines = ["#NAME Big"]
+		for i in range(1600):
+			lines.append("#SERVICE " + ref_of(OLD[i % len(OLD)]))
+			if i % 300 == 0:
+				lines.extend(odd)
+		with open(etc + "/userbouquet.big.tv", "w") as f:
+			f.write("\n".join(lines) + "\n")
+		with open(etc + "/bouquets.tv", "a") as f:
+			f.write('#SERVICE 1:7:1:0:0:0:0:0:0:0:FROM BOUQUET "userbouquet.big.tv" ORDER BY bouquet\n')
+		eng = Engine(etc, ROOT + "/etc/enigma2/thamer7cm")
+		res = eng.sort_preview("userbouquet.big.tv", {"preset": "sports_first"})
+		self.assertTrue(eng.apply_sort("userbouquet.big.tv", res))
+		text = open(etc + "/userbouquet.big.tv").read()
+		for o in odd[:5]:
+			self.assertIn(o, text)
+		b = eng.bouquet("userbouquet.big.tv")
+		eng.edit_bouquet("userbouquet.big.tv", "remove", b.entries[3].ref)
+
+	def test_newest_lamedb_wins(self):
+		etc = setup_fs()
+		with open(etc + "/lamedb5", "w") as f:
+			db = LameDB.from_text(make_lamedb(OLD[:3]))
+			db.version = 5
+			f.write(db.to_text())
+		os.utime(etc + "/lamedb", (1, 1))
+		self.assertEqual(len(LameDB.load(etc).services), 3)
+		os.utime(etc + "/lamedb5", (0, 0))
+		self.assertEqual(len(LameDB.load(etc).services), len(OLD))
 
 
 class NLTests(unittest.TestCase):

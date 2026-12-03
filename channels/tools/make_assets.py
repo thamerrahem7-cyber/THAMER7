@@ -165,6 +165,43 @@ def star_pts(cx, cy, R, r, n=5, rot=-90):
 	return pts
 
 
+def _ellipse_pts(cx, cy, rx, ry, rot, a0=0, a1=360, n=72):
+	r = math.radians(rot)
+	out = []
+	for i in range(n + 1):
+		t = math.radians(a0 + (a1 - a0) * i / float(n))
+		x, y = rx * math.cos(t), ry * math.sin(t)
+		out.append((cx + x * math.cos(r) - y * math.sin(r), cy + x * math.sin(r) + y * math.cos(r)))
+	return out
+
+
+def dish_glyph(g):
+	"""Satellite dish in 3/4 view: tilted oval rim facing the sky, deep bowl behind it,
+	feed arm to the LNB at the focus, a short mast with a foot, and two signal waves."""
+	cx, cy, rot = 42.0, 50.0, -42.0
+	# deep back of the bowl (half ellipse on the side away from the sky)
+	back = _ellipse_pts(cx, cy, 33, 25, rot, 0, 180)
+	g.poly(back)
+	# rim: full oval, filled
+	g.poly(_ellipse_pts(cx, cy, 33, 12, rot))
+	# inner face of the dish (cut out, then a thinner lit face) so the rim reads as an edge
+	g.poly(_ellipse_pts(cx, cy, 28.5, 8.6, rot), 0)
+	g.poly(_ellipse_pts(cx + 1.2, cy - 1.2, 25.5, 6.4, rot), 255)
+	# feed arm from the rim centre towards the sky, LNB at the end
+	ux, uy = math.cos(math.radians(rot - 90)), math.sin(math.radians(rot - 90))
+	lx, ly = cx + ux * 30, cy + uy * 30
+	g.line([(cx, cy), (lx, ly)], 5.5)
+	g.poly(_ellipse_pts(lx + ux * 2, ly + uy * 2, 6.5, 4.5, rot))
+	# mast and foot under the bowl
+	bx, by = cx - ux * 18, cy - uy * 18
+	g.line([(bx, by), (bx - 2, 90)], 7)
+	g.rrect(bx - 16, 87, bx + 12, 94, 3.5)
+	# signal waves above the LNB
+	wx, wy = lx + ux * 2, ly + uy * 2
+	g.arc(wx, wy, 13, 262, 352, 4.5)
+	g.arc(wx, wy, 22, 268, 346, 4.5)
+
+
 def glyph(name, px):
 	g = G(px)
 	L = g.line
@@ -195,18 +232,7 @@ def glyph(name, px):
 		g.poly(star_pts(76, 24, 15, 4.5, 4, -90))
 		g.poly(star_pts(80, 74, 9, 3, 4, -90))
 	elif name == "dish":
-		# bowl: lower-left half disc, opening towards the sky (up-right)
-		g.d.pieslice([8 * g.k, 28 * g.k, 72 * g.k, 92 * g.k], 45, 225, fill=255)
-		# hollow it slightly so it reads as a concave dish
-		g.d.pieslice([17 * g.k, 37 * g.k, 63 * g.k, 83 * g.k], 45, 225, fill=0)
-		g.d.pieslice([20 * g.k, 40 * g.k, 60 * g.k, 80 * g.k], 45, 225, fill=255)
-		L([(17.4, 37.4), (62.6, 82.6)], 6)            # rim
-		L([(40, 60), (63, 37)], 6)                     # feed arm
-		g.circle(66, 34, 7)                            # LNB
-		L([(28, 76), (24, 90)], 7)                     # stand
-		L([(14, 92), (40, 92)], 7)                     # base
-		g.arc(66, 34, 15, 275, 355, 5)                 # signal
-		g.arc(66, 34, 25, 280, 350, 5)
+		dish_glyph(g)
 	elif name == "bulb":
 		g.circle(50, 40, 25)
 		g.rrect(38, 58, 62, 76, 5)
@@ -337,7 +363,25 @@ def glyph(name, px):
 		g.circle(48, 50, 36)
 		g.circle(64, 40, 30, 0)
 		g.poly(star_pts(76, 66, 10, 4, 4))
-	return g.mask()
+	m = g.mask()
+	if name == "dish":
+		m = _fit(m.transpose(Image.FLIP_LEFT_RIGHT), 0.9)
+	return m
+
+
+def _fit(mask, fill):
+	"""Centre the drawn shape and scale it to fill the given share of the box."""
+	bb = mask.getbbox()
+	if not bb:
+		return mask
+	px = mask.size[0]
+	crop = mask.crop(bb)
+	w, h = crop.size
+	k = fill * px / float(max(w, h))
+	crop = crop.resize((max(1, int(w * k)), max(1, int(h * k))), Image.LANCZOS)
+	out = Image.new("L", (px, px), 0)
+	out.paste(crop, ((px - crop.size[0]) // 2, (px - crop.size[1]) // 2))
+	return out
 
 
 def tile(glyph_name, color, size, radius_ratio=0.32, glow_pad=0, soft=False):
@@ -352,7 +396,7 @@ def tile(glyph_name, color, size, radius_ratio=0.32, glow_pad=0, soft=False):
 		border = apply_mask(border, ring_mask((size, size), int(size * radius_ratio), max(1, size // 40)))
 		img.alpha_composite(body, (glow_pad, glow_pad))
 		img.alpha_composite(border, (glow_pad, glow_pad))
-		gm = glyph(glyph_name, int(size * 0.56))
+		gm = glyph(glyph_name, int(size * (0.64 if glyph_name == "dish" else 0.56)))
 		gl = Image.new("RGBA", gm.size, PAL[color][0] + (255,))
 		gl.putalpha(gm)
 		o = glow_pad + (size - gm.size[0]) // 2
@@ -593,6 +637,162 @@ def header_bar(f):
 	return apply_mask(grad((w, h), PAL["violet"][0], PAL["teal"][0], 90), rmask((w, h), w // 2))
 
 
+# ---------------------------------------------------------------- flags
+ARFONT = os.path.join(ROOT, "THAMER7", "fonts", "t7_display.ttf")
+
+
+def _star(d, cx, cy, R, fill, n=5, rot=-90, inner=0.4):
+	d.polygon(star_pts(cx, cy, R, R * inner, n, rot), fill=fill)
+
+
+def _crescent(d, cx, cy, r, fill, bg, dx):
+	d.ellipse([cx - r, cy - r, cx + r, cy + r], fill=fill)
+	d.ellipse([cx - r * 0.8 + dx, cy - r * 0.8, cx + r * 0.8 + dx, cy + r * 0.8], fill=bg)
+
+
+def _hstripes(d, W, H, cols, weights=None):
+	weights = weights or [1] * len(cols)
+	tot = float(sum(weights))
+	y = 0
+	for c, w in zip(cols, weights):
+		h = H * w / tot
+		d.rectangle([0, int(y), W, int(y + h) + 1], fill=c)
+		y += h
+
+
+def _arabic(img, text, cx, cy, size, fill):
+	try:
+		f = ImageFont.truetype(ARFONT, int(size), layout_engine=ImageFont.Layout.RAQM)
+	except Exception:
+		return
+	ImageDraw.Draw(img).text((cx, cy), text, font=f, fill=fill, anchor="mm")
+
+
+def draw_flag(code, W, H):
+	img = Image.new("RGB", (W, H), (255, 255, 255))
+	d = ImageDraw.Draw(img)
+	R, G, K, Wt = (206, 17, 38), (0, 122, 61), (0, 0, 0), (255, 255, 255)
+	if code == "IQ":
+		_hstripes(d, W, H, [R, Wt, K])
+		_arabic(img, u"الله أكبر", W / 2, H / 2, H * 0.2, (0, 122, 61))
+	elif code == "SA":
+		d.rectangle([0, 0, W, H], fill=(0, 108, 53))
+		_arabic(img, u"لا إله إلا الله", W / 2, H * 0.42, H * 0.17, Wt)
+		d.rectangle([W * 0.28, H * 0.66, W * 0.72, H * 0.69], fill=Wt)
+	elif code == "AE":
+		_hstripes(d, W, H, [G, Wt, K])
+		d.rectangle([0, 0, W * 0.25, H], fill=R)
+	elif code == "KW":
+		_hstripes(d, W, H, [(0, 122, 61), Wt, R])
+		d.polygon([(0, 0), (W * 0.25, H / 3.0), (W * 0.25, H * 2 / 3.0), (0, H)], fill=K)
+	elif code in ("QA", "BH"):
+		col = (138, 21, 56) if code == "QA" else R
+		d.rectangle([0, 0, W, H], fill=col)
+		n = 9 if code == "QA" else 5
+		x0, x1 = W * (0.3 if code == "QA" else 0.25), W * (0.42 if code == "QA" else 0.38)
+		pts = [(0, 0), (x0, 0)]
+		for i in range(n):
+			pts += [(x1, H * (i + 0.5) / n), (x0, H * (i + 1.0) / n)]
+		pts += [(0, H)]
+		d.polygon(pts, fill=Wt)
+	elif code == "OM":
+		_hstripes(d, W, H, [Wt, R, G])
+		d.rectangle([0, 0, W * 0.25, H], fill=R)
+		d.rectangle([W * 0.25, H / 3.0, W, H * 2 / 3.0], fill=R)
+	elif code == "EG":
+		_hstripes(d, W, H, [R, Wt, K])
+		d.ellipse([W / 2 - H * 0.12, H / 2 - H * 0.12, W / 2 + H * 0.12, H / 2 + H * 0.12], fill=(192, 147, 0))
+	elif code == "JO":
+		_hstripes(d, W, H, [K, Wt, G])
+		d.polygon([(0, 0), (W * 0.5, H / 2), (0, H)], fill=R)
+		_star(d, W * 0.17, H / 2, H * 0.1, Wt, 7, inner=0.45)
+	elif code == "SY":
+		_hstripes(d, W, H, [G, Wt, K])
+		for x in (0.3, 0.5, 0.7):
+			_star(d, W * x, H / 2, H * 0.1, R)
+	elif code == "LB":
+		_hstripes(d, W, H, [R, Wt, R], [1, 2, 1])
+		d.polygon([(W / 2, H * 0.3), (W * 0.62, H * 0.62), (W * 0.38, H * 0.62)], fill=G)
+		d.rectangle([W * 0.49, H * 0.6, W * 0.51, H * 0.7], fill=G)
+	elif code == "PS":
+		_hstripes(d, W, H, [K, Wt, G])
+		d.polygon([(0, 0), (W * 0.42, H / 2), (0, H)], fill=R)
+	elif code == "YE":
+		_hstripes(d, W, H, [R, Wt, K])
+	elif code == "LY":
+		_hstripes(d, W, H, [(231, 0, 19), K, (35, 158, 70)], [1, 2, 1])
+		_crescent(d, W * 0.48, H / 2, H * 0.16, Wt, K, H * 0.06)
+		_star(d, W * 0.58, H / 2, H * 0.07, Wt)
+	elif code == "TN":
+		d.rectangle([0, 0, W, H], fill=(231, 0, 19))
+		d.ellipse([W / 2 - H * 0.25, H / 2 - H * 0.25, W / 2 + H * 0.25, H / 2 + H * 0.25], fill=Wt)
+		_crescent(d, W / 2, H / 2, H * 0.19, (231, 0, 19), Wt, H * 0.05)
+		_star(d, W / 2 + H * 0.05, H / 2, H * 0.1, (231, 0, 19))
+	elif code == "DZ":
+		d.rectangle([0, 0, W / 2, H], fill=(0, 98, 51))
+		d.rectangle([W / 2, 0, W, H], fill=Wt)
+		_crescent(d, W / 2, H / 2, H * 0.25, (210, 16, 52), Wt if False else None, 0)
+		d.ellipse([W / 2 - H * 0.25, H / 2 - H * 0.25, W / 2 + H * 0.25, H / 2 + H * 0.25], fill=(210, 16, 52))
+		d.ellipse([W / 2 - H * 0.18, H / 2 - H * 0.2, W / 2 + H * 0.24, H / 2 + H * 0.2], fill=None)
+		mask = Image.new("L", (W, H), 0)
+		md = ImageDraw.Draw(mask)
+		md.ellipse([W / 2 - H * 0.17, H / 2 - H * 0.21, W / 2 + H * 0.25, H / 2 + H * 0.21], fill=255)
+		bgimg = Image.new("RGB", (W, H), (0, 98, 51))
+		bgimg.paste(Image.new("RGB", (W // 2 + 1, H), Wt), (W // 2, 0))
+		img.paste(bgimg, (0, 0), mask)
+		d = ImageDraw.Draw(img)
+		_star(d, W / 2 + H * 0.13, H / 2, H * 0.11, (210, 16, 52))
+	elif code == "MA":
+		d.rectangle([0, 0, W, H], fill=(193, 39, 45))
+		pts = star_pts(W / 2, H / 2, H * 0.28, H * 0.28, 5)
+		order = [pts[0], pts[4], pts[8], pts[2], pts[6], pts[0]]
+		d.line(order, fill=(0, 98, 51), width=max(1, int(H * 0.05)))
+	elif code == "SD":
+		_hstripes(d, W, H, [(210, 16, 52), Wt, K])
+		d.polygon([(0, 0), (W * 0.33, H / 2), (0, H)], fill=(0, 114, 41))
+	elif code == "TR":
+		d.rectangle([0, 0, W, H], fill=(227, 10, 23))
+		_crescent(d, W * 0.38, H / 2, H * 0.25, Wt, (227, 10, 23), H * 0.07)
+		_star(d, W * 0.53, H / 2, H * 0.11, Wt, rot=180)
+	elif code == "IR":
+		_hstripes(d, W, H, [(35, 159, 64), Wt, (218, 0, 0)])
+		d.ellipse([W / 2 - H * 0.08, H / 2 - H * 0.1, W / 2 + H * 0.08, H / 2 + H * 0.1], fill=(218, 0, 0))
+	elif code == "MR":
+		_hstripes(d, W, H, [(210, 16, 52), (0, 161, 92), (210, 16, 52)], [1, 6, 1])
+		d.pieslice([W / 2 - H * 0.24, H * 0.2, W / 2 + H * 0.24, H * 0.68], 0, 180, fill=(255, 214, 0))
+		d.ellipse([W / 2 - H * 0.2, H * 0.12, W / 2 + H * 0.2, H * 0.6], fill=(0, 161, 92))
+		_star(d, W / 2, H * 0.34, H * 0.08, (255, 214, 0))
+	elif code == "SO":
+		d.rectangle([0, 0, W, H], fill=(65, 137, 221))
+		_star(d, W / 2, H / 2, H * 0.22, Wt)
+	elif code == "KRD":
+		_hstripes(d, W, H, [(237, 35, 36), Wt, (39, 138, 61)])
+		_star(d, W / 2, H / 2, H * 0.14, (254, 189, 17), 21, inner=0.6)
+	else:  # international / other
+		d.rectangle([0, 0, W, H], fill=(46, 80, 150) if code == "INT" else (90, 96, 120))
+		gm = glyph("globe", int(H * 0.78))
+		gl = Image.new("RGB", gm.size, Wt)
+		img.paste(gl, ((W - gm.size[0]) // 2, (H - gm.size[1]) // 2), gm)
+	return img
+
+
+FLAG_CODES = ["IQ", "SA", "AE", "KW", "QA", "BH", "OM", "EG", "JO", "SY", "LB", "PS", "YE", "LY", "TN", "DZ",
+	"MA", "SD", "MR", "SO", "TR", "IR", "KRD", "INT", "XX"]
+
+
+def flag_image(code, w, h, f):
+	S = 4
+	base = draw_flag(code, w * S, h * S).convert("RGBA")
+	sheen = grad((w * S, h * S), (255, 255, 255, 50), (255, 255, 255, 0), 90)
+	sheen = sheen.crop((0, 0, w * S, h * S // 2))
+	base.alpha_composite(sheen, (0, 0))
+	base = base.resize((w, h), Image.LANCZOS)
+	r = max(2, int(h * 0.18))
+	out = apply_mask(base, rmask((w, h), r))
+	out.alpha_composite(apply_mask(Image.new("RGBA", (w, h), (255, 255, 255, 70)), ring_mask((w, h), r, max(1, int(1 * f)))))
+	return out
+
+
 # ---------------------------------------------------------------- intro
 def wave_frame(px, phase, f):
 	S = px * 2
@@ -724,6 +924,9 @@ def build(tag, f):
 	for n in (2, 3, 4, 5):
 		tw = 1760 // n
 		save(row_card(sz(tw - 24), sz(64), f, True), os.path.join(out, "tab%d.png" % n))
+	for code in FLAG_CODES:
+		save(flag_image(code, sz(spec.FLAG[0]), sz(spec.FLAG[1]), f), os.path.join(out, "flag_%s.png" % code))
+		save(flag_image(code, sz(spec.FLAG_S[0]), sz(spec.FLAG_S[1]), f), os.path.join(out, "flags_%s.png" % code))
 	build_splash(out, f)
 	return out
 

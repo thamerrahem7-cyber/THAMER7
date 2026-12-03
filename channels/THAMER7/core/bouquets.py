@@ -49,9 +49,9 @@ class Entry(object):
 		return parts[-1] if len(parts) > 11 else ""
 
 	def lines(self):
-		if self.kind == "other":
+		if self.kind == "other" and self.raw is not None:
 			return [self.raw]
-		out = ["#SERVICE " + self.ref]
+		out = ["#SERVICE " + (self.ref or u"")]
 		if self.desc is not None:
 			out.append("#DESCRIPTION " + self.desc)
 		return out

@@ -9,7 +9,7 @@ from Components.MenuList import MenuList
 from Components.Pixmap import Pixmap
 from Components.MultiContent import MultiContentEntryText, MultiContentEntryPixmapAlphaBlend
 
-from .theme import C, s, build, key_pills, pix, has_img, color_name, font_name, register_fonts
+from .theme import C, s, build, key_pills, pix, pix_file, has_img, color_name, font_name, register_fonts
 from . import spec
 from .anim import Animator, _connect, ease_out_back
 from .. import e2
@@ -176,8 +176,22 @@ class T7List(MenuList):
 		return self.specs[self.cur].data if self.specs else None
 
 
+try:
+	from enigma import BT_SCALE, BT_KEEP_ASPECT_RATIO, BT_HALIGN_CENTER, BT_VALIGN_CENTER
+	_FIT = BT_SCALE | BT_KEEP_ASPECT_RATIO | BT_HALIGN_CENTER | BT_VALIGN_CENTER
+except ImportError:
+	_FIT = None
+
+
 def _png(pos, size, name):
 	return MultiContentEntryPixmapAlphaBlend(pos=pos, size=size, png=pix(name))
+
+
+def _picon(pos, size, path):
+	png = pix_file(path)
+	if _FIT is not None:
+		return MultiContentEntryPixmapAlphaBlend(pos=pos, size=size, png=png, flags=_FIT)
+	return MultiContentEntryPixmapAlphaBlend(pos=pos, size=size, png=png)
 
 
 def row(*args, **kw):
@@ -188,7 +202,8 @@ def row(*args, **kw):
 
 
 def _build_row(data, title, sub=u"", badge=u"", badge_color=None, stripe=None, check=None, rtl=True,
-		w=LIST_W, h=ROW_H, spark=None, spark_color=None, header=False, icon=None, sel=False):
+		w=LIST_W, h=ROW_H, spark=None, spark_color=None, header=False, icon=None, sel=False, flag=None,
+		picon=None, small_flag=None):
 	W, H = s(w), s(h)
 
 	def mx(x, ww):
@@ -214,7 +229,16 @@ def _build_row(data, title, sub=u"", badge=u"", badge_color=None, stripe=None, c
 			name = None
 	else:
 		name = None
-	if name:
+	if picon:
+		pw, ph = s(spec.PICON[0]), s(spec.PICON[1])
+		out.append(_png((mx(x - s(4), pw + s(8)), (H - ph) // 2 - s(4)), (pw + s(8), ph + s(8)), "picon_bg"))
+		out.append(_picon((mx(x, pw), (H - ph) // 2), (pw, ph), picon))
+		x += pw + s(24)
+	elif flag and has_img("flag_" + flag):
+		fw, fh = s(spec.FLAG[0]), s(spec.FLAG[1])
+		out.append(_png((mx(x, fw), (H - fh) // 2), (fw, fh), "flag_" + flag))
+		x += fw + s(22)
+	elif name:
 		ts = s(spec.TILE_ROW)
 		out.append(_png((mx(x, ts), (H - ts) // 2), (ts, ts), name))
 		x += ts + s(22)
@@ -230,7 +254,12 @@ def _build_row(data, title, sub=u"", badge=u"", badge_color=None, stripe=None, c
 		sc = 0xD8DCF0 if sel else C["muted"]
 		out.append(MultiContentEntryText(pos=(mx(x, tw), s(15)), size=(tw, s(42)), font=0,
 			flags=align | RT_VALIGN_CENTER, text=title, color=tc, color_sel=tc))
-		out.append(MultiContentEntryText(pos=(mx(x, tw), s(55)), size=(tw, s(32)), font=1,
+		sx, sw2 = x, tw
+		if small_flag and has_img("flags_" + small_flag):
+			fw, fh = s(spec.FLAG_S[0]), s(spec.FLAG_S[1])
+			out.append(_png((mx(x, fw), s(59)), (fw, fh), "flags_" + small_flag))
+			sx, sw2 = x + fw + s(10), tw - fw - s(10)
+		out.append(MultiContentEntryText(pos=(mx(sx, sw2), s(55)), size=(sw2, s(32)), font=1,
 			flags=align | RT_VALIGN_CENTER, text=sub, color=sc, color_sel=sc))
 	else:
 		tc = 0xFFFFFF if sel else C["text"]

@@ -124,7 +124,13 @@ def render(scr, path):
 					px, py = it["pos"]
 					sw, sh = it["size"]
 					if "png" in it:
-						paste(img, it["png"], x + px, ry + py)
+						im = png(it["png"])
+						if im.size != (sw, sh):          # picons are scaled to fit, keeping their shape
+							k = min(sw / float(im.width), sh / float(im.height))
+							im2 = im.resize((max(1, int(im.width * k)), max(1, int(im.height * k))), Image.LANCZOS)
+							img.alpha_composite(im2, (int(x + px + (sw - im2.width) / 2), int(ry + py + (sh - im2.height) / 2)))
+						else:
+							paste(img, it["png"], x + px, ry + py)
 						continue
 					b = it["bg_sel"] if sel else it["bg"]
 					if b is not None:

@@ -23,6 +23,18 @@ rows = test_core.OLD + extra + more
 open(test_core.ROOT + "/etc/enigma2/lamedb","w").write(test_core.make_lamedb(rows))
 fav = ["#NAME Favourites (TV)"] + ["#SERVICE " + test_core.ref_of(r) for r in rows]
 open(test_core.ROOT + "/etc/enigma2/userbouquet.favourites.tv","w").write("\n".join(fav) + "\n")
+# realistic picons for the preview (named by service reference, like real picon packs)
+from PIL import Image as PI, ImageDraw as PD, ImageFont as PF
+from THAMER7.core.remap import picon_name
+pal = [(200, 30, 45), (20, 110, 190), (240, 160, 20), (30, 150, 90), (120, 60, 180), (230, 90, 40)]
+for i, r in enumerate(rows[:24]):
+    im = PI.new("RGBA", (220, 132), (0, 0, 0, 0)); dd = PD.Draw(im)
+    dd.rounded_rectangle([6, 14, 214, 118], 22, fill=pal[i % len(pal)] + (255,))
+    words = r[5].replace("Al ", "").split()
+    t = (words[0][:7] + (" " + words[1][:3] if len(words) > 1 else "")).upper()
+    f = PF.truetype("/home/claude/src/THAMER7/fonts/t7_display.ttf", 34)
+    dd.text((110, 66), t, font=f, fill=(255, 255, 255), anchor="mm")
+    im.save(test_core.ROOT + "/usr/share/enigma2/picon/" + picon_name(test_core.ref_of(r)) + ".png")
 e2._engine[0] = None
 eng = e2.engine()
 now = time.time()
@@ -70,3 +82,8 @@ c = show(S.T7Clean(s)); c.switch_tab(1); enigma.run_timers(); snap(c, "5_clean")
 snap(show(S.T7Signal(s)), "6_signal")
 snap(show(S.T7Locks(s)), "7_locks")
 snap(show(S.T7Settings(s)), "8_settings")
+pk = show(S.T7Pick(s, "country", "userbouquet.favourites.tv")); pk["list"].moveToIndex(1); pk.mark(); pk["list"].moveToIndex(0); pk.mark(); snap(pk, "9_pick_country")
+snap(show(S.T7Pick(s, "scope", "userbouquet.favourites.tv")), "10_pick_sats")
+snap(show(S.T7Pick(s, "category", "userbouquet.favourites.tv")), "11_pick_type")
+c = show(S.T7Clean(s)); c.mark_all(); snap(c, "12_clean_dead")
+snap(show(S.T7Smart(s)), "13_smart")

@@ -76,6 +76,19 @@ def pix(name):
 	return _pix[name]
 
 
+_pixf = {}
+
+
+def pix_file(path):
+	"""Cached pixmap for a file outside the plugin (channel picons)."""
+	if path not in _pixf:
+		if len(_pixf) > 400:
+			_pixf.clear()
+		from Tools.LoadPixmap import LoadPixmap
+		_pixf[path] = LoadPixmap(path, cached=False)
+	return _pixf[path]
+
+
 def color_name(v, default="violet"):
 	if isinstance(v, str):
 		return v
