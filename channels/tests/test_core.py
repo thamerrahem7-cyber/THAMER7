@@ -448,6 +448,30 @@ class OutputAndMultiEditTests(unittest.TestCase):
 		self.assertEqual(len([b for b in self.eng.all_bouquets if self.eng.is_copy(b.filename)]), 1)
 		self.assertTrue(self.eng.refresh_copy(cp))
 
+	def test_dead_cleanup_follows_copy(self):
+		r = self.eng.front(self.fav, countries=["IQ"])
+		cp = r["target"]
+		names = [b.filename for b in self.eng.active_bouquets()]
+		self.assertIn(cp, names)
+		self.assertNotIn(self.fav, names)
+		for d in self.eng.dead():
+			self.assertNotEqual(d["bouquet"], self.fav)
+		n_before = len(self.eng.junk())
+		self.eng.purge_junk()
+		self.assertEqual(len(self.eng.junk()), 0 if n_before else 0)
+		with open(self.etc + "/" + self.fav) as f:
+			self.assertEqual(f.read(), self.orig)
+
+	def test_custom_order(self):
+		self.eng.settings["output"] = "inplace"
+		r = self.eng.custom_order(self.fav, [("category", "news"), ("country", "IQ")])
+		svc = [e for e in self.eng.bouquet(self.fav).entries if e.kind in ("service", "iptv")]
+		tags = [self.eng.tags_of(e)[0] for e in svc]
+		k = sum(1 for t in tags if t.category == "news")
+		self.assertTrue(k and all(t.category == "news" for t in tags[:k]))
+		self.assertEqual(tags[k].country, "IQ")
+		self.assertTrue(r["front"] >= k)
+
 	def test_multi_delete(self):
 		b = self.eng.bouquet(self.fav)
 		before = self.svc(self.fav)

@@ -1,6 +1,7 @@
 # -*- coding: utf-8 -*-
 """THAMER 7 engine: one object used by the receiver UI, the background monitor and the web panel."""
 import os
+import re
 import time
 
 from . import paths
@@ -30,6 +31,15 @@ DEFAULT_SETTINGS = {
 	"output_name": u"مرتبة - THAMER 7",
 }
 COPY_PREFIX = "userbouquet.thamer7_sorted_"
+
+_TEST_RE = re.compile(u"(^|[^a-z])(test|testing|tst|demo|dummy|feed)([^a-z]|$)|تجرب|تجريبي|اختبار|بث تجريبي|"
+	u"^(service|sid|ch|channel|unknown|n/?a)[ _-]*\\d*$|^[\\d\\s._-]*$", re.I)
+
+
+def is_test_name(name):
+	"""Test / placeholder channel names: "TEST", "Test 1", "بث تجريبي", "Service 12", "1234", ".", empty."""
+	n = (name or u"").strip()
+	return not n or n in (u".", u"?", u"-") or bool(_TEST_RE.search(n))
 
 
 class Hooks(object):
@@ -204,8 +214,25 @@ class Engine(object):
 
 	# ---------------- repair ----------------
 	def repair_plan(self):
-		orphans = find_orphans(self.all_bouquets, self.db)
+		orphans = find_orphans(self.active_bouquets(), self.db)
 		return build_plan(orphans, self.db, self.store["names"], self.community)
+
+	def sink_refs(self, by_bouquet, label=None):
+		"""Move the given channels to the end of their bouquets. by_bouquet: {filename: set(refs)}."""
+		if not by_bouquet:
+			return 0
+		sid = self.backups.snapshot(label or _("q_sink"))
+		n = 0
+		for fn, refs in by_bouquet.items():
+			b = self.bouquet(self.target(fn))
+			if not b:
+				continue
+			bad = [e for e in b.entries if e.ref in refs]
+			n += len(bad)
+			b.entries = [e for e in b.entries if e.ref not in refs] + bad
+			b.save()
+		self._finish("sort", (label or _("q_sink")) + u" · %d" % n, sid)
+		return n
 
 	def snapshot_before_scan(self):
 		sid = self.backups.snapshot(_("k_scan"), epg_files(paths.epgimport_dir()))
@@ -388,6 +415,52 @@ class Engine(object):
 		return {"front": len(res.front), "names": res.front[:8], "moved": len(res.moved), "locked": res.locked,
 			"target": target}
 
+	def custom_order(self, filename, picks, headers=False, inner="original", label=None):
+		"""The user's own order: picks = [("category", "sports"), ("country", "IQ"), ("sat", 70), ...] in the order
+		they were chosen. Each pick becomes a block at the top; everything else follows in its old order."""
+		sections = []
+		for kind, val in picks:
+			if kind in ("category", "country", "sat"):
+				sections.append({kind: val})
+		if not sections:
+			return None
+		sections.append({"rest": True})
+		recipe = {"sections": sections, "inner": inner}
+		recipe.update({"markers": "top"} if headers else {"markers": "none", "markers_flow": True})
+		res = self.sort_preview(filename, recipe)
+		if res is None:
+			return None
+		target = filename
+		if res.changed:
+			target = self.apply_sort(filename, res, label or _("sort_title"))
+		return {"front": len(res.front), "names": res.front[:8], "moved": len(res.moved), "locked": res.locked,
+			"target": target}
+
+	def custom_order_many(self, filenames, picks, headers=False, inner="original", label=None):
+		"""Apply the same order to several bouquets. Returns a combined result."""
+		tot = {"front": 0, "names": [], "moved": 0, "locked": 0, "targets": [], "target": None, "bouquets": 0}
+		for f in filenames:
+			r = self.custom_order(f, picks, headers, inner, label)
+			if not r:
+				continue
+			tot["bouquets"] += 1
+			tot["front"] += r["front"]
+			tot["moved"] += r["moved"]
+			tot["locked"] += r["locked"]
+			tot["names"] += [n for n in r["names"] if n not in tot["names"]]
+			tot["targets"].append(r["target"])
+		tot["names"] = tot["names"][:8]
+		tot["target"] = tot["targets"][0] if tot["targets"] else None
+		return tot
+
+	def all_satellites(self):
+		"""Every satellite that has channels in the channel list, busiest first: [(pos, channels)]."""
+		cnt = {}
+		for svc in self.db.services.values():
+			if svc.pos is not None and not svc.is_radio:
+				cnt[svc.pos] = cnt.get(svc.pos, 0) + 1
+		return sorted(cnt.items(), key=lambda o: -o[1])
+
 	def sort_by_watching(self, filename):
 		res = self.sort_preview(filename, {"levels": [], "inner": "popular", "markers": "none", "markers_flow": True})
 		watched = sum(1 for e in res.entries if e.kind == "service" and e.key and
@@ -414,7 +487,8 @@ class Engine(object):
 		b = self.bouquet(filename)
 		if not b:
 			return 0
-		dead = set(d["ref"] for d in self.dead() if d["bouquet"] == filename)
+		view = self.view_of(filename)
+		dead = set(d["ref"] for d in self.dead() if d["bouquet"] in (filename, view))
 		if not dead:
 			return 0
 		sid = self.backups.snapshot(_("q_sink"))
@@ -571,8 +645,55 @@ class Engine(object):
 		return new
 
 	# ---------------- clean-up ----------------
+	def active_bouquets(self):
+		"""Bouquets as the user sees them: in "new bouquet" mode a source with a THAMER 7 copy is replaced by the copy."""
+		out = []
+		for b in self.all_bouquets:
+			v = self.view_of(b.filename)
+			if v != b.filename:
+				continue                      # the copy is listed on its own
+			out.append(b)
+		return out
+
 	def dead(self):
-		return dead_channels(self.all_bouquets, self.db, self.store)
+		return dead_channels(self.active_bouquets(), self.db, self.store)
+
+	def junk(self):
+		"""Everything "delete with one press" removes: stopped channels plus test / unnamed channels that do not work."""
+		out = [dict(d, why2="dead") for d in self.dead()]
+		seen = set((d["bouquet"], d["ref"]) for d in out)
+		for b in self.active_bouquets():
+			for e in b.entries:
+				if e.kind != "service" or not e.key or (b.filename, e.ref) in seen:
+					continue
+				svc = self.db.get(e.key)
+				name = svc.name if svc else (e.desc or u"")
+				if is_test_name(name) and not self.store["verified"].get(key_str(e.key)):   # test names that never worked
+					out.append({"bouquet": b.filename, "key": key_str(e.key), "ref": e.ref, "name": name or u"?",
+						"why": "test", "why2": "test", "last_ok": None})
+					seen.add((b.filename, e.ref))
+		return out
+
+	def purge_junk(self, label=None):
+		"""Delete every stopped and test channel from all bouquets in one go. Returns how many were removed."""
+		items = self.junk()
+		if not items:
+			return 0
+		by = {}
+		for d in items:
+			by.setdefault(d["bouquet"], set()).add(d["ref"])
+		sid = self.backups.snapshot(label or u"junk")
+		n = 0
+		for fn, refs in by.items():
+			b = self.bouquet(self.target(fn))
+			if not b:
+				continue
+			before = len(b.entries)
+			b.entries = [e for e in b.entries if e.ref not in refs]
+			n += before - len(b.entries)
+			b.save()
+		self._finish("clean", (label or u"junk") + u" · %d" % n, sid, {"names": [d["name"] for d in items][:30]})
+		return n
 
 	def duplicates(self, filename):
 		b = self.bouquet(filename)
@@ -636,6 +757,39 @@ class Engine(object):
 	# ---------------- signal ----------------
 	def record_signal(self, tp_key, pos, snr_db, label="", force=False):
 		record_signal(self.store, tp_key, pos, snr_db, label=label, force=force)
+
+	def record_lock(self, pos, ok, snr=None):
+		"""Remember whether a satellite was received at the last measurement."""
+		self.store.data.setdefault("sat_lock", {})[str(pos)] = {"t": int(time.time()), "ok": bool(ok), "snr": snr}
+		self.store.touch()
+
+	def sat_lock(self, pos):
+		return self.store.data.get("sat_lock", {}).get(str(pos))
+
+	def lost_sats(self):
+		return [int(p) for p, v in self.store.data.get("sat_lock", {}).items() if not v.get("ok")]
+
+	def sink_sats(self, filename, positions, label=None):
+		"""Move the channels of the given satellites to the end of the bouquet. Returns how many moved."""
+		b = self.bouquet(self.view_of(filename)) if filename else None
+		if not b or not positions:
+			return 0
+		pos = set(positions)
+
+		def bad(e):
+			if e.kind != "service" or not e.key:
+				return False
+			svc = self.db.get(e.key)
+			return bool(svc) and svc.pos in pos
+		n = sum(1 for e in b.entries if bad(e))
+		if not n:
+			return 0
+		sid = self.backups.snapshot(label or u"sink sats")
+		b = self.bouquet(self.target(b.filename))
+		b.entries = [e for e in b.entries if not bad(e)] + [e for e in b.entries if bad(e)]
+		b.save()
+		self._finish("sort", (label or u"sink sats") + u" · %d" % n, sid)
+		return n
 
 	def signal_report(self):
 		return analyze(self.store)

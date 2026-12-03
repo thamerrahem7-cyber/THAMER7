@@ -100,6 +100,7 @@ class T7Repair(T7ListScreen):
 		self.sel = set()
 		self.standard_actions({"ok": self.toggle, "green": self.apply, "yellow": self.scan, "blue": self.select_all})
 		self.set_keys(_("k_back"), _("k_apply"), _("k_scan"), _("k_all"))
+		self.comm_line = u""
 
 	def layout_finished(self):
 		self.later(self.load, 80)
@@ -112,15 +113,15 @@ class T7Repair(T7ListScreen):
 		ready = len(self.sel)
 		self.set_sub(_("repair_found", len(self.plan), ready) if self.plan else _("repair_none"))
 		cdb = eng.community
-		self["info"].setText(_("comm_status", cdb.size, cdb.updated or "-") if cdb.size else _("comm_none"))
+		self["info"].setText(_("rp_hint"))
 		self.fill()
 
 	def _row(self, i):
 		it = self.plan[i]
 		eng = e2.engine()
 		if not it["new_key"]:
-			return row(i, it["name"] or it["old_ref"], _("not_found"), u"--", C["red"], C["red"], None, self.rtl,
-				icon=("x", "red"))
+			return row(i, it["name"] or it["old_ref"], _("not_found") + u"  ·  " + _("rp_nf_s"), u"--", C["red"], C["red"],
+				i in self.sel, self.rtl, icon=("x", "red"))
 		title = it["new_name"]
 		svc = eng.db.get(it["new_key"])
 		tp = eng.db.tp_of(svc) if svc else (it["insert"][0] if it.get("insert") else None)
@@ -138,13 +139,13 @@ class T7Repair(T7ListScreen):
 
 	def toggle(self):
 		i = self["list"].getSelectionIndex()
-		if i is None or i >= len(self.plan) or not self.plan[i]["new_key"]:
+		if i is None or i >= len(self.plan):
 			return
 		self.sel.symmetric_difference_update([i])
 		set_row(self["list"], i, self._row(i))
 
 	def select_all(self):
-		ok = set(i for i, it in enumerate(self.plan) if it["new_key"])
+		ok = set(range(len(self.plan)))
 		self.sel = set() if self.sel == ok else ok
 		self.fill()
 
@@ -153,15 +154,38 @@ class T7Repair(T7ListScreen):
 		if not items:
 			self.session.open(MessageBox, _("repair_nosel"), MessageBox.TYPE_INFO, timeout=4)
 			return
+		found = [it for it in items if it["new_key"]]
+		lost = [it for it in items if not it["new_key"]]
+		if not lost:
+			return self._run(found, None)
+		opts = [(_("rp_del"), "del"), (_("rp_sink"), "sink"), (_("rp_keep"), "keep")]
+		self.session.openWithCallback(lambda r: r and self._run(found, lost, r[1]), ChoiceBox,
+			title=_("rp_what", len(lost)), list=opts)
+
+	def _run(self, found, lost, how=None):
 		self.busy()
 
 		def run():
+			eng = e2.engine()
+			msg = []
 			try:
-				st = e2.engine().apply_repair(items)
-				msg = _("repair_done", st["fixed"], st["entries"], st["picons"], st["epg"], st["timers"])
+				if found:
+					st = eng.apply_repair(found)
+					msg.append(_("repair_done", st["fixed"], st["entries"], st["picons"], st["epg"], st["timers"]))
+				if lost and how in ("del", "sink"):
+					by = {}
+					for it in lost:
+						by.setdefault(it["bouquet"], set()).add(it["old_ref"])
+					if how == "del":
+						n = eng.bulk([(f, "remove", list(r), None) for f, r in by.items()], _("rp_del"))
+					else:
+						n = eng.sink_refs(by, _("rp_sink"))
+					msg.append(_("rp_done_nf", n, _("rp_del") if how == "del" else _("rp_sink")))
 			except Exception as e:
-				msg = _("error", e)
-			self.session.openWithCallback(lambda *a: self.load(), MessageBox, msg, MessageBox.TYPE_INFO)
+				msg.append(_("error", e))
+			self.busy(False)
+			self.session.openWithCallback(lambda *a: self.load(), MessageBox, u"\n\n".join(msg) or _("repair_nosel"),
+				MessageBox.TYPE_INFO)
 		self.later(run)
 
 	def scan(self):
@@ -242,6 +266,12 @@ class T7Sort(T7ListScreen):
 		def head(text):
 			self.meta.append(None)
 			rows.append(row(None, text, header=True, rtl=self.rtl))
+		head(_("bd_title"))
+		add(("builder",), _("bd_entry"), _("bd_entry_s"), u"", None, C["gold"], None, self.rtl, icon=("sort", "teal"))
+		mo = eng.store.data.get("my_order") or {}
+		if mo.get("picks"):
+			add(("myorder",), _("bd_saved"), u"  ·  ".join(u"%d %s" % (k + 1, T7Builder._label(tuple(p)))
+				for k, p in enumerate(mo["picks"][:5])), u"", None, C["gold"], None, self.rtl, icon=("star", "gold"))
 		head(_("sec_quick"))
 		add(("auto",), _("q_auto"), _("q_auto_s"), u"", None, C["pink"], None, self.rtl, icon=("sparkle", "pink"))
 		add(("front", {"countries": [mine]}, _("q_country", country_label(mine, lang()))),
@@ -290,6 +320,21 @@ class T7Sort(T7ListScreen):
 		kind = m[0]
 		if kind == "editor":
 			self.session.openWithCallback(lambda *a: self.refresh(i), T7Editor)
+			return
+		if kind == "builder":
+			self.session.openWithCallback(lambda *a: self.refresh(i), T7Builder, self.bq)
+			return
+		if kind == "myorder":
+			mo = eng.store.data.get("my_order") or {}
+			picks = [tuple(p) for p in mo.get("picks", [])]
+			self.busy()
+
+			def again():
+				r = eng.custom_order(self.bq, picks, bool(mo.get("headers")), label=_("bd_saved"))
+				self.busy(False)
+				show_result(self.session, r, written(self, r and r.get("target")))
+				self.refresh(i)
+			self.later(again)
 			return
 		if kind == "refresh":
 			ok = eng.refresh_copy(self.bq)
@@ -371,9 +416,15 @@ class T7Pick(T7ListScreen):
 		T7ListScreen.__init__(self, session, title, u"")
 		self.options = []
 		self.marked = []
-		self.standard_actions({"ok": self.ok, "yellow": self.mark, "blue": self.mark_all, "green": self.go})
-		green = _("k_sats") if kind in ("country", "category") else _("k_apply")
-		self.set_keys(_("k_back"), green, _("k_mark"), _("k_markall"))
+		if kind == "scope":
+			self.standard_actions({"ok": self.mark, "yellow": self.mark, "blue": self.mark_all, "green": self.go})
+			self.set_keys(_("k_back"), _("k_apply"), _("k_mark"), _("k_markall"))
+		elif kind == "satfirst":
+			self.standard_actions({"ok": self.mark, "yellow": self.mark, "blue": self.mark_all, "green": self.now})
+			self.set_keys(_("k_back"), _("k_sort_now"), _("k_mark"), _("k_markall"))
+		else:
+			self.standard_actions({"ok": self.mark, "yellow": self.go, "blue": self.mark_all, "green": self.now})
+			self.set_keys(_("k_back"), _("k_sort_now"), _("k_choose_sats"), _("k_markall"))
 
 	def layout_finished(self):
 		T7ListScreen.layout_finished(self)
@@ -393,8 +444,8 @@ class T7Pick(T7ListScreen):
 				opts = [("ALL", sum(n for _p, n in opts))] + opts
 				self.marked = ["ALL"]
 		self.options = opts
-		hint = {"country": _("pick_hint"), "category": _("pick_hint"), "scope": _("pick_sat_hint")}.get(
-			self.kind, _("pick_satfirst_hint"))
+		hint = {"country": _("pick_hint2"), "category": _("pick_hint2"), "scope": _("pick_sat_hint")}.get(
+			self.kind, _("pick_satfirst_hint2"))
 		self["info"].setText(hint)
 		self.set_sub(bouquet_label(self.bq))
 		self.fill(0)
@@ -446,14 +497,11 @@ class T7Pick(T7ListScreen):
 			self.marked = [] if set(self.marked) >= set(codes) else codes
 		self.fill()
 
-	def ok(self):
-		if self.kind == "scope":
-			self.mark()
-			return
-		code = self._cur()
-		if code is None:
-			return
-		self.apply([code], [])
+	def now(self):
+		"""Green: sort at once with what is marked (in the marked order), on all satellites."""
+		chosen = list(self.marked) or ([self._cur()] if self._cur() is not None else [])
+		if chosen:
+			self.apply(chosen, [])
 
 	def go(self):
 		chosen = list(self.marked) or ([self._cur()] if self._cur() is not None else [])
@@ -485,6 +533,173 @@ class T7Pick(T7ListScreen):
 			show_result(self.session, r, written(self, r and r.get("target")))
 			self.marked = []
 			self.layout_finished()
+		self.later(run)
+
+
+class T7Builder(T7ListScreen):
+	"""Your own order: press OK on types / countries / satellites in the order you want (1, 2, 3 ...), then Green."""
+	ICON = ("sort", "teal")
+
+	def __init__(self, session, bq=None):
+		T7ListScreen.__init__(self, session, _("bd_title"), u"")
+		eng = e2.engine()
+		self.bq = bq or current_bouquet()
+		saved = eng.store.data.get("my_order") or {}
+		self.picks = [tuple(p) for p in saved.get("picks", [])]
+		self.headers = bool(saved.get("headers", False))
+		self.targets = None                    # None = current bouquet, "ALL" = every bouquet, else [filenames]
+		self.meta = []
+		self.standard_actions({"ok": self.toggle, "green": self.apply, "yellow": self.where, "blue": self.flip_headers,
+			"menu": self.clear})
+		self._keys()
+
+	def _keys(self):
+		self.set_keys(_("k_back"), _("bd_apply") + (u"  (%d)" % len(self.picks) if self.picks else u""), _("bd_where"),
+			_("bd_on") if self.headers else _("bd_off"))
+
+	def layout_finished(self):
+		T7ListScreen.layout_finished(self)
+		self["info"].setText(_("bd_hint"))
+		self.fill(1)
+
+	def _files(self):
+		eng = e2.engine()
+		if self.targets == "ALL":
+			return [b.filename for b in eng.user_bouquets()]
+		if self.targets:
+			return list(self.targets)
+		return [self.bq] if self.bq else []
+
+	def _counts(self):
+		eng = e2.engine()
+		tot = {"country": {}, "category": {}, "sat": {}}
+		for f in self._files():
+			c = eng.counts(eng.view_of(f))
+			for k in tot:
+				for v, n in c[k].items():
+					tot[k][v] = tot[k].get(v, 0) + n
+		return tot
+
+	def _subline(self):
+		eng = e2.engine()
+		if self.picks:
+			parts = [u"%d %s" % (i + 1, self._label(p)) for i, p in enumerate(self.picks[:6])]
+			line = _("bd_order", u"  ·  ".join(parts) + (u"  ..." if len(self.picks) > 6 else u""))
+		else:
+			line = _("bd_none")
+		if self.targets == "ALL":
+			where = _("bd_where_all")
+		else:
+			names = [eng.bouquet(f).display_name() for f in self._files() if eng.bouquet(f)]
+			where = u"، ".join(names[:2]) + (u" ..." if len(names) > 2 else u"")
+		self.set_sub(line + u"   ·   " + _("bd_target", where))
+
+	@staticmethod
+	def _label(p):
+		kind, v = p
+		if kind == "category":
+			return category_label(v, lang())
+		if kind == "country":
+			return country_label(v, lang())
+		return sat_name(v, lang())
+
+	def fill(self, index=None):
+		from ..core.classifier import CATEGORY_CODES, COUNTRY_CODES
+		eng = e2.engine()
+		c = self._counts()
+		self.meta = []
+		rows = []
+
+		def head(t):
+			self.meta.append(None)
+			rows.append(row(None, t, header=True, rtl=self.rtl))
+
+		def opt(p, n, **kw):
+			i = len(self.meta)
+			self.meta.append(p)
+			on = p in self.picks
+			badge = u"%d" % (self.picks.index(p) + 1) if on else u""
+			rows.append(row(i, self._label(p), _("bd_ch", n) if n else _("none_in_list"), badge, C["gold"],
+				C["gold"] if on else (C["teal"] if n else C["line"]), on, self.rtl, **kw))
+		head(_("bd_types"))
+		cats = sorted(CATEGORY_CODES, key=lambda x: -c["category"].get(x, 0))
+		for code in cats:
+			opt(("category", code), c["category"].get(code, 0), icon=CAT_ICONS.get(code, ("tv", "violet")))
+		head(_("bd_countries"))
+		for code in sorted(COUNTRY_CODES, key=lambda x: -c["country"].get(x, 0)):
+			opt(("country", code), c["country"].get(code, 0), flag=code)
+		head(_("bd_sats"))
+		seen = set()
+		for pos, _n in sorted(c["sat"].items(), key=lambda o: -o[1]):
+			if pos is not None:
+				seen.add(pos)
+				opt(("sat", pos), c["sat"][pos], icon=("dish", "teal"))
+		for pos, _n in eng.all_satellites():
+			if pos not in seen:
+				opt(("sat", pos), 0, icon=("dish", "grey"))
+		self._subline()
+		self._keys()
+		self.set_rows(rows, index=self["list"].cur if index is None else index)
+
+	def toggle(self):
+		i = self["list"].current_data()
+		if i is None or i >= len(self.meta) or self.meta[i] is None:
+			return
+		p = self.meta[i]
+		if p in self.picks:
+			self.picks.remove(p)
+		else:
+			self.picks.append(p)
+		self.fill()
+
+	def clear(self):
+		self.picks = []
+		self.fill()
+
+	def flip_headers(self):
+		self.headers = not self.headers
+		self._keys()
+
+	def where(self):
+		eng = e2.engine()
+		opts = [(_("bd_where_all"), "ALL")]
+		src = eng.source_of(self.bq) or self.bq
+		for b in eng.user_bouquets():
+			opts.append(((u"• " if b.filename == src else u"") + b.display_name(), b.filename))
+
+		def done(r):
+			if not r:
+				return
+			self.targets = "ALL" if r[1] == "ALL" else [eng.view_of(r[1])]
+			self.fill()
+		self.session.openWithCallback(done, ChoiceBox, title=_("bd_where"), list=opts)
+
+	def apply(self):
+		if not self.picks:
+			self.session.open(MessageBox, _("bd_need"), MessageBox.TYPE_INFO, timeout=5)
+			return
+		eng = e2.engine()
+		eng.store.data["my_order"] = {"picks": [list(p) for p in self.picks], "headers": self.headers}
+		eng.store.touch()
+		files = self._files()
+		label = _("bd_title") + u": " + u"، ".join(self._label(p) for p in self.picks[:5])
+		self.busy()
+
+		def run():
+			r = eng.custom_order_many(files, self.picks, self.headers, label=label)
+			self.busy(False)
+			extra = u""
+			if r["targets"] and self.targets != "ALL":
+				extra = written(self, r["targets"][0])
+				if self.targets:
+					self.targets = [r["targets"][0]]
+			elif r["targets"] and any(eng.is_copy(t) for t in r["targets"]):
+				extra = u"\n\n" + _("saved_copy", u"، ".join(eng.bouquet(t).display_name() for t in r["targets"][:3]))
+			msg = _("bd_done", r["bouquets"], r["front"])
+			if r["names"]:
+				msg += u"\n" + u"، ".join(r["names"][:6])
+			self.session.open(MessageBox, msg + extra, MessageBox.TYPE_INFO, timeout=12)
+			self.fill()
 		self.later(run)
 
 
@@ -729,7 +944,7 @@ class T7Editor(T7ListScreen):
 			return row(i, e.marker_text or u"-", _("ed_marker"), u"", None, C["violet"], chk, self.rtl,
 				icon=("list", "violet"))
 		num = sum(1 for k in self.pos[:i + 1] if b.entries[k].kind != "marker")
-		badge, col = (u"\u21c5", C["orange"]) if (self.moving and chk) else (u"", None)
+		badge, col = (u"«»", C["orange"]) if (self.moving and chk) else (u"", None)
 		return channel_row(eng, e, i, self.rtl, badge, col, C["orange"] if chk else C["line"], chk,
 			prefix=u"%d.  " % num)
 
@@ -862,6 +1077,7 @@ class T7Clean(T7ListScreen):
 		self.marked = set()
 		self.standard_actions({"ok": self.mark, "green": self.do_marked, "yellow": self.clean_all,
 			"blue": self.mark_all, "menu": self.change_bouquet}, tabs=True)
+		self["numactions"] = ActionMap(["NumberActions"], {"1": self.junk}, -1)
 		self.set_keys(_("k_back"), _("k_do_marked"), _("k_clean_all"), _("k_markall"))
 
 	def layout_finished(self):
@@ -878,7 +1094,7 @@ class T7Clean(T7ListScreen):
 	def load(self):
 		eng = e2.engine()
 		eng.reload_data()
-		self.data = {"dead": eng.dead(), "dups": eng.duplicates(self.bq) if self.bq else [],
+		self.data = {"dead": eng.junk(), "dups": eng.duplicates(self.bq) if self.bq else [],
 			"hd": eng.hd_upgrades(self.bq) if self.bq else [], "new": eng.recent_new(), "unstable": eng.unstable()}
 		b = eng.bouquet(self.bq) if self.bq else None
 		self.set_sub(u"%s  ·  %s %d  ·  %s %d  ·  HD %d  ·  %s %d" % (b.display_name() if b else u"",
@@ -896,7 +1112,7 @@ class T7Clean(T7ListScreen):
 		tab, d = self.meta[i]
 		chk = (i in self.marked) if tab != "unstable" else None
 		if tab == "dead":
-			sub = _("missing") if d["why"] == "missing" else _("last_ok", fmt_time(d.get("last_ok")))
+			sub = {"missing": _("missing"), "test": _("test_ch")}.get(d["why"]) or _("last_ok", fmt_time(d.get("last_ok")))
 			return channel_row(eng, _ent(d["ref"]), i, self.rtl, u"", None, C["red"], chk, icon=("x", "red"), sub=sub)
 		if tab == "dups":
 			sub = u" · ".join(u"%s (%s)" % (n, sat_name(p, lang())) for _r, n, p in d["drop"])
@@ -915,10 +1131,10 @@ class T7Clean(T7ListScreen):
 	def fill(self, index=0):
 		tab = self.KINDS[self.tab]
 		self.meta = [(tab, d) for d in self.data.get(tab, [])]
-		self["info"].setText(_("t_%s_s" % tab))
+		self["info"].setText(_("t_%s_s" % tab) + (u"   ·   " + _("k_junk") if tab == "dead" else u""))
 		self.set_rows([self._row(i) for i in range(len(self.meta))], _("empty"), index=index)
 		can = tab != "unstable" and bool(self.meta)
-		self["key_green"].setText(_("k_do_marked") if can else u"")
+		self["key_green"].setText((_("k_add_to") if tab == "new" else _("k_do_marked")) if can else u"")
 		self["key_blue"].setText(_("k_markall") if can else u"")
 		self._sync_pills()
 
@@ -957,6 +1173,8 @@ class T7Clean(T7ListScreen):
 		items = [self.meta[i] for i in idx if self.meta[i][0] != "unstable"]
 		if not items:
 			return
+		if items[0][0] == "new":
+			return self.add_to(items)
 		ops = self._ops(items)
 
 		def done(ans):
@@ -968,6 +1186,39 @@ class T7Clean(T7ListScreen):
 					self.session.open(MessageBox, extra.strip(), MessageBox.TYPE_INFO, timeout=6)
 				self.session.open(MessageBox, _("clean_done", n), MessageBox.TYPE_INFO, timeout=4)
 		self.session.openWithCallback(done, MessageBox, _("clean_marked_q", len(items)), MessageBox.TYPE_YESNO)
+
+	def add_to(self, items):
+		"""New channels: choose the bouquet they go into."""
+		eng = e2.engine()
+		opts = [(b.display_name(), b.filename) for b in eng.user_bouquets()]
+		if not opts:
+			return
+
+		def done(r):
+			if not r:
+				return
+			dest = r[1]
+			ops = [(dest, "add", d["ref"], None) for _t, d in items]
+			n = eng.bulk(ops, _("k_add_to") + u" · %d" % len(ops))
+			self.load()
+			self.session.open(MessageBox, _("added_to", n, r[0]), MessageBox.TYPE_INFO, timeout=6)
+		self.session.openWithCallback(done, ChoiceBox, title=_("add_to_t", len(items)), list=opts)
+
+	def junk(self):
+		"""Key 1: delete every stopped and test channel from every bouquet at once."""
+		eng = e2.engine()
+		items = eng.junk()
+		if not items:
+			self.session.open(MessageBox, _("junk_none"), MessageBox.TYPE_INFO, timeout=4)
+			return
+		nt = sum(1 for d in items if d["why"] == "test")
+
+		def go(ans):
+			if ans:
+				n = eng.purge_junk(_("sm_junk"))
+				self.load()
+				self.session.open(MessageBox, _("junk_done", n), MessageBox.TYPE_INFO, timeout=5)
+		self.session.openWithCallback(go, MessageBox, _("junk_q", len(items) - nt, nt), MessageBox.TYPE_YESNO)
 
 	def clean_all(self):
 		dead = [("dead", d) for d in self.data.get("dead", [])]
@@ -1043,6 +1294,7 @@ class SignalMeter(object):
 		if svc and locked and snr:
 			tp = eng.db.tp_of(svc)
 			eng.record_signal(key_str(svc.tp_key), svc.pos, snr, tp.label() if tp else u"", force=True)
+		eng.record_lock(pos, locked, snr if locked else None)
 		self.results.append((pos, snr if locked else None))
 		self.i += 1
 		self.next()
@@ -1075,18 +1327,63 @@ def snr_color(snr):
 	return "red"
 
 
+def quality(snr, locked=True):
+	"""(word key, colour) for a SNR in dB."""
+	if not locked:
+		return "nolock", "red"
+	if snr is None:
+		return "unknown", "grey"
+	if snr >= 12:
+		return "excellent", "green"
+	if snr >= 9:
+		return "good", "teal"
+	if snr >= 6:
+		return "weak", "gold"
+	return "bad", "red"
+
+
+def read_frontend(session):
+	"""Current tuner values: dict(locked, snr dB, pct 0-100, ber) or None."""
+	try:
+		svc = session.nav.getCurrentService()
+		st = svc.frontendInfo().getFrontendStatus()
+	except Exception:
+		return None
+	if not st:
+		return None
+	q = st.get("tuner_signal_quality_db")
+	snr = None
+	if q is not None and q > 0:
+		snr = q / 100.0 if q > 100 else float(q)
+	pct = st.get("tuner_signal_quality")
+	if pct is not None:
+		pct = int(pct * 100 / 65535) if pct > 100 else int(pct)
+	elif snr is not None:
+		pct = max(0, min(100, int(snr * 100 / 16.0)))
+	name = u""
+	try:
+		name = svc.info().getName()
+	except Exception:
+		pass
+	return {"locked": bool(st.get("tuner_locked", 0)), "snr": snr, "pct": pct, "ber": st.get("tuner_bit_error_rate"),
+		"name": name}
+
+
 class T7Signal(T7ListScreen):
 	ICON = ("dish", "blue")
 	TABS = ()
 
 	def __init__(self, session):
-		self.TABS = (_("t_sats"), _("t_tps"))
+		self.TABS = (_("t_sats"), _("t_tps"), _("t_live"))
 		T7ListScreen.__init__(self, session, _("signal_title"), u"")
 		self.sats = []
+		self.details = []
 		self.meter = None
+		self.live = []
+		self.best = None
+		self.live_timer = None
 		self.standard_actions({"ok": self.measure_one, "yellow": self.measure_one, "green": self.measure_all,
-			"cancel": self.back, "red": self.back}, tabs=True)
-		self.set_keys(_("k_back"), _("k_measure_all"), _("k_measure_one"), u"")
+			"blue": self.blue, "cancel": self.back, "red": self.back}, tabs=True)
 
 	def layout_finished(self):
 		T7ListScreen.layout_finished(self)
@@ -1102,36 +1399,147 @@ class T7Signal(T7ListScreen):
 		for v in verdicts:
 			if order.index(v["status"]) < order.index(worst):
 				worst = v["status"]
-		measured = sum(1 for d in self.sats if d["avg"] is not None)
-		head = _("sig_" + worst) if verdicts else _("sig_empty")
+		measured = sum(1 for d in self.sats if d["avg"] is not None or eng.sat_lock(d["pos"]))
+		lost = len(eng.lost_sats())
+		head = _("sig_" + worst) if verdicts else _("sig_empty").split(".")[0]
+		if lost:
+			head = _("q_nolock") + u": %d" % lost + u"  ·  " + head
 		self.set_sub(_("sats_count", len(self.sats), measured) + u"  ·  " + head)
 		self.fill()
+
+	def _sat_state(self, d):
+		"""(snr, locked, word, colour) for one satellite from the history and the last measurement."""
+		eng = e2.engine()
+		lk = eng.sat_lock(d["pos"])
+		snr = d["avg"]
+		locked = True
+		if lk and lk.get("t", 0) >= (d.get("last") or 0):
+			locked = lk.get("ok", True)
+			snr = lk.get("snr") if lk.get("snr") is not None else snr
+		word, col = quality(snr, locked)
+		if d["status"] in ("dish", "lnb", "partial") and locked:
+			col = "red"
+		return snr, locked, word, col
 
 	def fill(self):
 		rows = []
 		if self.tab == 0:
+			self["info"].setText(_("sig_help_sats"))
 			for i, d in enumerate(self.sats):
-				col = snr_color(d["avg"])
-				if d["status"] in ("dish", "lnb", "partial"):
-					col = "red"
-				sub = _("sat_sub", orbital(d["pos"]), d["channels"], d["tps"])
-				if d["last"]:
-					sub += u"  ·  " + _("last_measure", fmt_time(d["last"]))
-				badge = (u"%.1f dB" % d["avg"]) if d["avg"] is not None else _("not_measured")
+				snr, locked, word, col = self._sat_state(d)
+				advice = _("adv_" + word) if word != "unknown" else _("sat_sub", orbital(d["pos"]), d["channels"], d["tps"])
+				if d["status"] in ("dish", "lnb", "partial", "weather") and locked:
+					advice = _("sig_" + d["status"])
+				sub = _("sat_sub2", advice, d["channels"])
+				badge = _("q_" + word) + ((u"  %.1f dB" % snr) if (snr is not None and locked) else u"")
 				rows.append(row(i, sat_name(d["pos"], lang()), sub, badge, C[col], C[col], None, self.rtl,
 					spark=d["series"] if d["avg"] is not None else None, spark_color=C[col], icon=("dish", col)))
 			self.set_rows(rows, _("sig_empty"))
-		else:
+			self.set_keys(_("k_back"), _("k_measure_all"), _("k_measure_one"), _("k_hide_bad"))
+			self.stop_live()
+		elif self.tab == 1:
+			self["info"].setText(_("sig_help_tps"))
 			for d in self.details:
+				word, _c = quality(d["avg"])
 				col = {"ok": "teal", "weather": "blue"}.get(d["status"], "red")
-				sub = (_("avg_db", d["avg"]) if d["avg"] is not None else u"--") + u"  ·  " + _("change_db", d["change"])
+				sub = (_("avg_db", d["avg"]) if d["avg"] is not None else u"--") + u"  ·  " + _("change_db", d["change"]) + \
+					u"  ·  " + _("sig_" + d["status"])
 				rows.append(row(None, sat_name(d["pos"], lang()) + u"  ·  " + (d["label"] or d["tp"]), sub,
-					u"", None, C[col], None, self.rtl, spark=d["series"], spark_color=C[col], icon=("chart", col)))
+					_("q_" + word), C[col], C[col], None, self.rtl, spark=d["series"], spark_color=C[col], icon=("chart", col)))
 			self.set_rows(rows, _("sig_empty"))
-		self.set_keys(_("k_back"), _("k_measure_all"), _("k_measure_one") if self.tab == 0 else u"", u"")
+			self.set_keys(_("k_back"), _("k_measure_all"), u"", u"")
+			self.stop_live()
+		else:
+			self["info"].setText(_("sig_help_live"))
+			self.set_keys(_("k_back"), u"", u"", _("k_reset_best"))
+			self.live_rows()
+			self.start_live()
+
+	# ---- live dish alignment
+	def start_live(self):
+		if self.live_timer is None:
+			from enigma import eTimer
+			from .anim import _connect
+			self.live_timer = eTimer()
+			_connect(self.live_timer, self.tick)
+		self.live_timer.start(1000, False)
+
+	def stop_live(self):
+		if self.live_timer is not None:
+			self.live_timer.stop()
+
+	def tick(self):
+		if self.tab != 2:
+			return self.stop_live()
+		v = read_frontend(self.session)
+		if v is not None:
+			self.live.append(v)
+			self.live = self.live[-40:]
+			if v["locked"] and v["snr"] is not None and (self.best is None or v["snr"] > self.best):
+				self.best = v["snr"]
+		self.live_rows()
+
+	def live_rows(self):
+		v = self.live[-1] if self.live else read_frontend(self.session)
+		rows = []
+		if v is None:
+			self.set_rows([], _("sig_empty"))
+			return
+		word, col = quality(v["snr"], v["locked"])
+		series = [x["snr"] or 0 for x in self.live] if len(self.live) > 1 else None
+		rows.append(row(None, _("live_now", v["name"] or u"-"), header=True, rtl=self.rtl))
+		rows.append(row(0, _("live_q"), _("adv_" + word) if word != "unknown" else u"", (u"%d%%" % v["pct"]) if v["pct"]
+			is not None else u"--", C[col], C[col], None, self.rtl, spark=series, spark_color=C[col], icon=("dish", col)))
+		rows.append(row(1, _("live_snr"), _("q_" + word) + u"  ·  " + (_("live_locked") if v["locked"] else _("live_nolock")),
+			(u"%.1f dB" % v["snr"]) if v["snr"] is not None else u"--", C[col], C[col], None, self.rtl,
+			icon=("chart", col)))
+		trend, tcol = "same", "teal"
+		if len(self.live) >= 3 and self.live[-1]["snr"] is not None and self.live[-3]["snr"] is not None:
+			dlt = self.live[-1]["snr"] - self.live[-3]["snr"]
+			if dlt > 0.15:
+				trend, tcol = "up", "green"
+			elif dlt < -0.15:
+				trend, tcol = "down", "red"
+		dtxt = u"="
+		if trend != "same":
+			dtxt = u"%+.1f dB" % dlt
+		rows.append(row(2, _("live_trend_" + trend), u"", dtxt, C[tcol], C[tcol],
+			None, self.rtl, icon=("up", "green") if trend == "up" else (("down", "gold") if trend == "down" else ("trend", "gold"))))
+		rows.append(row(3, _("live_best"), u"", (u"%.1f dB" % self.best) if self.best is not None else u"--", C["gold"],
+			C["gold"], None, self.rtl, icon=("star", "gold")))
+		ber = v.get("ber")
+		rows.append(row(4, _("live_ber"), _("live_ber_ok") if not ber else u"", u"%s" % (ber if ber is not None else u"--"),
+			C["teal"] if not ber else C["red"], C["line"], None, self.rtl, icon=("warn", "gold") if ber else ("check", "green")))
+		self.set_rows(rows, index=self["list"].cur or 1)
+
+	def blue(self):
+		if self.tab == 2:
+			self.best = None
+			self.live = []
+			self.live_rows()
+		elif self.tab == 0:
+			self.hide_bad()
+
+	def hide_bad(self):
+		eng = e2.engine()
+		lost = eng.lost_sats()
+		bq = current_bouquet()
+		if not lost or not bq:
+			self.session.open(MessageBox, _("hide_bad_none"), MessageBox.TYPE_INFO, timeout=6)
+			return
+
+		def go(ans):
+			if ans:
+				n = eng.sink_sats(bq, lost, _("k_hide_bad"))
+				extra = written(None, eng.view_of(bq)) if n else u""
+				self.session.open(MessageBox, _("hide_bad_done", n) + extra, MessageBox.TYPE_INFO, timeout=6)
+		names = u"، ".join(sat_name(p, lang()) for p in lost[:4])
+		self.session.openWithCallback(go, MessageBox, _("hide_bad_q", len(lost), names), MessageBox.TYPE_YESNO)
 
 	# ---- measuring
 	def measure_all(self):
+		if self.tab == 2:
+			return
 		self._ask([d["pos"] for d in self.sats])
 
 	def measure_one(self):
@@ -1170,6 +1578,7 @@ class T7Signal(T7ListScreen):
 		if self.meter:
 			self.meter.stop()
 			return
+		self.stop_live()
 		self.close()
 
 
@@ -1194,7 +1603,9 @@ class T7Smart(T7ListScreen):
 			self.events = eng.events_from_rows(e2.epg_rows(eng))
 		except Exception:
 			self.events = []
-		quick = [("editor", _("ed_entry"), _("ed_entry_s"), ("list", "blue")),
+		quick = [("builder", _("bd_entry"), _("bd_entry_s"), ("sort", "teal")),
+			("editor", _("ed_entry"), _("ed_entry_s"), ("list", "blue")),
+			("junk", _("sm_junk"), _("sm_junk_s"), ("x", "red")),
 			("watch", _("sm_sort_watch"), _("q_watch_s"), ("trend", "gold")),
 			("lock10", _("sm_lock10"), _("locks_hint"), ("lock", "gold")),
 			("now", _("sm_now"), _("c_smart_s"), ("tv", "violet")),
@@ -1236,7 +1647,20 @@ class T7Smart(T7ListScreen):
 		if not key or not bq:
 			return
 		eng = e2.engine()
-		if key == "editor":
+		if key == "builder":
+			self.session.open(T7Builder, bq)
+		elif key == "junk":
+			items = eng.junk()
+			if not items:
+				self.session.open(MessageBox, _("junk_none"), MessageBox.TYPE_INFO, timeout=4)
+				return
+			nt = sum(1 for d in items if d["why"] == "test")
+
+			def go(ans):
+				if ans:
+					self.session.open(MessageBox, _("junk_done", eng.purge_junk(_("sm_junk"))), MessageBox.TYPE_INFO, timeout=5)
+			self.session.openWithCallback(go, MessageBox, _("junk_q", len(items) - nt, nt), MessageBox.TYPE_YESNO)
+		elif key == "editor":
 			self.session.open(T7Editor)
 		elif key == "watch":
 			r = eng.sort_by_watching(bq)
@@ -1371,7 +1795,7 @@ class T7Settings(T7Screen, ConfigListScreen):
 		web = _("web_info", e2.local_ip(), e2.CFG.port.value, eng.store["pin"]) if e2.CFG.web.value else u""
 		comm = _("comm_status", eng.community.size, eng.community.updated or "-") if eng.community.size else _("comm_none")
 		self["info"].setText(web + u"\n" + comm)
-		self.set_sub(u"v1.7  ·  " + comm)
+		self.set_sub(u"v1.8  ·  " + comm)
 
 	def ok(self):
 		cur = self["config"].getCurrent()

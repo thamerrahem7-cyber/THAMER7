@@ -89,6 +89,14 @@ h3{margin:4px 0 12px;font-size:18px}
 .sheet.on{display:flex}
 .sheet .in{background:var(--card2);border-radius:22px 22px 0 0;padding:18px;width:100%;max-width:560px}
 .sheet select,.sheet input[type=number]{width:100%;margin:10px 0;background:var(--card);border:1px solid var(--line);border-radius:12px;padding:12px;font-size:16px}
+.chips{display:flex;flex-wrap:wrap;gap:8px}
+.chip{position:relative;border:1px solid #ffffff18;background:#ffffff08;border-radius:999px;padding:8px 14px;cursor:pointer;font-size:14px;transition:.15s;color:var(--text)}
+.chip small{color:var(--muted);margin-inline-start:4px}
+.chip.on{background:linear-gradient(90deg,#ffc85733,#ffc85718);border-color:var(--gold);color:#fff}
+.chip .num{display:none;position:absolute;top:-8px;inset-inline-end:-6px;background:var(--gold);color:#1a1200;border-radius:999px;min-width:22px;height:22px;font-size:12px;font-weight:800;line-height:22px;text-align:center;box-shadow:0 4px 10px #0008}
+.chip.on .num{display:block}
+.bdh{margin:14px 0 8px;font-weight:700}
+.bdorder{min-height:22px;color:var(--gold);font-weight:700;margin:6px 0}
 .toast{position:fixed;left:50%;top:18px;transform:translate(-50%,-30px);opacity:0;background:var(--card2);border:1px solid var(--line);padding:12px 18px;border-radius:14px;z-index:20;transition:.35s;box-shadow:0 10px 30px #000a}
 .toast.on{opacity:1;transform:translate(-50%,0)}
 .login{max-width:360px;margin:12vh auto;text-align:center}
@@ -159,6 +167,17 @@ select{background:var(--card);border:1px solid var(--line);border-radius:12px;pa
       <label class="muted flex" style="margin-top:10px"><input type="checkbox" id="saveCmd" class="check"> <span data-t="saveRecipe"></span></label>
       <div id="understood"></div>
     </div>
+    <div class="card" id="builder">
+      <h3 data-t="bdTitle"></h3>
+      <p class="muted" data-t="bdHelp"></p>
+      <div id="bdOrder" class="bdorder"></div>
+      <p class="muted bdh" data-t="bdTypes"></p><div class="chips" id="bdCat"></div>
+      <p class="muted bdh" data-t="bdCountries"></p><div class="chips" id="bdCountry"></div>
+      <p class="muted bdh" data-t="bdSats"></p><div class="chips" id="bdSat"></div>
+      <label class="muted flex" style="margin-top:12px;gap:10px"><input type="checkbox" class="ck" id="bdHead"> <span data-t="bdHeaders"></span></label>
+      <label class="muted flex" style="margin-top:8px;gap:10px"><input type="checkbox" class="ck" id="bdAll"> <span data-t="bdAllBq"></span></label>
+      <div class="flex" style="gap:8px;margin-top:12px"><button class="btn teal" style="flex:1" onclick="bdApply()" data-t="bdApply"></button><button class="btn alt" onclick="bdClear()" data-t="bdClear"></button></div>
+    </div>
     <div class="card"><h3 data-t="styles"></h3><div class="grid" id="presets"></div></div>
     <div class="card" id="preview" style="display:none">
       <h3 data-t="preview"></h3><p id="pvSum"></p><div id="pvList"></div>
@@ -202,7 +221,9 @@ select{background:var(--card);border:1px solid var(--line);border-radius:12px;pa
 <div class="bar" id="bar" style="display:none"><button class="btn teal" onclick="saveOrder()" data-t="saveOrder"></button></div>
 
 <script>
-var T={ar:{selAll:"تحديد الكل",selN:"%d قناة محددة",mDel:"🗑 حذف",mTop:"⇡ لأول القائمة",mBottom:"⇣ لآخر القائمة",mPos:"↕ لرقم معين",mBq:"➜ لمفضلة أخرى",mInvert:"عكس التحديد",
+var T={ar:{bdTitle:"رتّب على ذوقك",bdHelp:"اضغط على ما تريده أولاً ثم ثانياً ثم ثالثاً... يظهر رقمه عليه، ثم اضغط «رتّب الآن». باقي القنوات تبقى بعدها بترتيبها.",
+bdTypes:"الأنواع",bdCountries:"الدول",bdSats:"الأقمار",bdHeaders:"إضافة عناوين للأقسام",bdAllBq:"تطبيق على كل المفضلات",bdApply:"رتّب الآن",bdClear:"مسح",
+bdNone:"لم تختر شيئاً بعد",bdDone:"تم: %d قناة صارت في أول القائمة",selAll:"تحديد الكل",selN:"%d قناة محددة",mDel:"🗑 حذف",mTop:"⇡ لأول القائمة",mBottom:"⇣ لآخر القائمة",mPos:"↕ لرقم معين",mBq:"➜ لمفضلة أخرى",mInvert:"عكس التحديد",
 mPosHelp:"اكتب رقم القناة التي ستوضع القنوات المحددة قبلها",mKeep:"نسخ مع الإبقاء هنا (بدلاً من النقل)",mGo:"تنفيذ",cancel:"إلغاء",
 mDelQ:"حذف %d قناة محددة دفعة واحدة؟ يمكنك التراجع من السجل.",mDeleted:"تم حذف %d قناة",mMoved:"تم نقل %d قناة",mSaveFirst:"احفظ الترتيب بالسحب أولاً",
 copyNote:"تعمل على نسخة THAMER 7 من «%s» - الأصل لا يتغير",tagline:"مدير القنوات الذكي",pinHelp:"أدخل الرمز الظاهر في إعدادات البلجن على الشاشة",enter:"دخول",logout:"خروج",health:"الصحة",
@@ -215,7 +236,9 @@ undo:"تراجع",undone:"تم التراجع",none:"لا شيء هنا",underst
 badpin:"الرمز غير صحيح",confirmUndo:"إرجاع القنوات كما كانت قبل هذا التغيير؟",confirmRemove:"حذف القناة من المفضلة؟",
 missing:"غير موجودة",dish:"يبدو أن الطبق انحرف",lnb:"غالباً LNB أو الكابل",partial:"انخفاض في بعض الترددات",weather:"طقس",ok:"مستقرة",
 newch:"قنوات جديدة",hd:"ترقية HD",deadT:"متوقفة",dupT:"مكررة",noSignal:"لا توجد قياسات بعد",was:"كانت:",scan:"من البحث",community:"من المجتمع",notFound:"لم يُعثر على بديل"},
-en:{selAll:"Select all",selN:"%d channels selected",mDel:"🗑 Delete",mTop:"⇡ To top",mBottom:"⇣ To bottom",mPos:"↕ To number",mBq:"➜ To bouquet",mInvert:"Invert",
+en:{bdTitle:"Your own order",bdHelp:"Tap what you want 1st, then 2nd, 3rd... its number appears on it, then press Sort now. Everything else follows in its old order.",
+bdTypes:"Types",bdCountries:"Countries",bdSats:"Satellites",bdHeaders:"Add section headers",bdAllBq:"Apply to all bouquets",bdApply:"Sort now",bdClear:"Clear",
+bdNone:"Nothing chosen yet",bdDone:"Done: %d channels are now at the top",selAll:"Select all",selN:"%d channels selected",mDel:"🗑 Delete",mTop:"⇡ To top",mBottom:"⇣ To bottom",mPos:"↕ To number",mBq:"➜ To bouquet",mInvert:"Invert",
 mPosHelp:"Type the channel number the selected channels go before",mKeep:"Copy and keep here (instead of move)",mGo:"Apply",cancel:"Cancel",
 mDelQ:"Delete %d selected channels at once? You can undo from History.",mDeleted:"%d channels deleted",mMoved:"%d channels moved",mSaveFirst:"Save the drag order first",
 copyNote:"Working on the THAMER 7 copy of “%s” - the original is untouched",tagline:"Smart channel manager",pinHelp:"Enter the PIN shown in the plugin settings on your TV",enter:"Enter",logout:"Log out",health:"health",
@@ -236,7 +259,7 @@ clock:'<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',tv:'<rect x="3" y
 x:'<path d="M6 6l12 12M18 6L6 18"/>',warn:'<path d="M12 3l10 18H2z"/><path d="M12 10v5M12 18h.01"/>',
 copy:'<rect x="8" y="8" width="13" height="13" rx="2"/><path d="M4 16V5a1 1 0 0 1 1-1h11"/>'};
 function svg(n){return '<svg class="ic" viewBox="0 0 24 24">'+(IC[n]||"")+'</svg>'}
-var L="ar",PIN="",S=null,BQ=null,TOKEN=null,dirty=false,SEL={},ITEMS=[],SH=null;
+var PICKS=[];var L="ar",PIN="",S=null,BQ=null,TOKEN=null,dirty=false,SEL={},ITEMS=[],SH=null;
 function ls(k,v){try{if(v===undefined)return localStorage.getItem(k);localStorage.setItem(k,v)}catch(e){return null}}
 function t(k){return (T[L]&&T[L][k])||k}
 function $(id){return document.getElementById(id)}
@@ -311,7 +334,19 @@ else{var dest=$("shDest").value;if(!dest)return;closeSheet();api("/api/move_bouq
 function lock(i,b){api("/api/lock",{f:BQ,i:i}).then(function(d){b.classList.toggle("on",d.locked);b.textContent=d.locked?"🔒":"🔓"})}
 function removeEntry(i,r){if(!confirm(t("confirmRemove")))return;api("/api/remove",{f:BQ,i:i}).then(function(){r.style.opacity=0;setTimeout(loadBouquet,250);refreshStatus()})}
 function refreshStatus(cb){api("/api/status").then(function(s){S=s;renderStatus();if(cb)cb()})}
-function renderPresets(){var all=S.presets.map(function(p){return{id:p.id,label:p.label}}).concat(S.recipes.map(function(r){return{id:r,label:"★ "+r}}));
+function bdKey(k,v){return k+":"+v}
+function bdRender(){var mk=function(box,kind,arr){$(box).innerHTML=arr.map(function(o){return '<button class="chip" data-k="'+kind+'" data-v="'+esc(o.id)+'"><span class="num"></span>'+esc(o.label)+(o.n?'<small>'+o.n+'</small>':'')+'</button>'}).join("")};
+mk("bdCat","category",S.categories);mk("bdCountry","country",S.countries);mk("bdSat","sat",S.sats||[]);
+document.querySelectorAll("#builder .chip").forEach(function(c){c.onclick=function(){var p=[c.dataset.k,c.dataset.v],k=bdKey(p[0],p[1]),i=PICKS.map(function(x){return bdKey(x[0],x[1])}).indexOf(k);
+if(i>=0)PICKS.splice(i,1);else PICKS.push(p);bdPaint()}});
+if(S.my_order&&S.my_order.picks&&!PICKS.length){PICKS=S.my_order.picks.map(function(p){return[p[0],String(p[1])]});$("bdHead").checked=!!S.my_order.headers}bdPaint()}
+function bdLabel(p){var src=p[0]=="category"?S.categories:p[0]=="country"?S.countries:(S.sats||[]);var o=src.filter(function(x){return String(x.id)==String(p[1])})[0];return o?o.label:p[1]}
+function bdPaint(){var keys=PICKS.map(function(x){return bdKey(x[0],x[1])});document.querySelectorAll("#builder .chip").forEach(function(c){var i=keys.indexOf(bdKey(c.dataset.k,c.dataset.v));c.classList.toggle("on",i>=0);c.querySelector(".num").textContent=i>=0?i+1:""});
+$("bdOrder").textContent=PICKS.length?PICKS.map(function(p,i){return (i+1)+" "+bdLabel(p)}).join("  ←  "):t("bdNone")}
+function bdClear(){PICKS=[];bdPaint()}
+function bdApply(){if(!PICKS.length){toast(t("bdNone"));return}api("/api/custom_order",{f:BQ,picks:PICKS,headers:$("bdHead").checked,all:$("bdAll").checked}).then(function(d){
+if(!d.ok){toast(d.error||"?");return}toast(tf("bdDone",d.front));loadBouquet();refreshStatus()})}
+function renderPresets(){bdRender();var all=S.presets.map(function(p){return{id:p.id,label:p.label}}).concat(S.recipes.map(function(r){return{id:r,label:"★ "+r}}));
 $("presets").innerHTML=all.map(function(p){return '<button class="preset" data-id="'+esc(p.id)+'">'+esc(p.label)+'</button>'}).join("");
 document.querySelectorAll(".preset").forEach(function(b){b.onclick=function(){api("/api/preset",{f:BQ,preset:b.dataset.id}).then(showPreview)}})}
 function runCmd(){var txt=$("cmd").value.trim();if(!txt)return;api("/api/command",{f:BQ,text:txt,save:$("saveCmd").checked}).then(function(d){

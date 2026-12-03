@@ -178,7 +178,7 @@ class UITests(unittest.TestCase):
 		p = show(T7Pick(sess, "country", f))
 		self.assertEqual(p.options[0][0], "IQ")            # the country with most channels comes first
 		self.assertTrue(p["list"].specs[0].kw.get("flag"))
-		p.ok()                                              # one press: Iraq first on all satellites
+		p.now()                                             # one press: Iraq first on all satellites
 		enigma.run_timers()
 		names = [eng.name_of(e) for e in eng.bouquet(eng.view_of(f)).entries if e.kind == "service"]
 		self.assertIn(names[0], ("العراقية HD", "Al Iraqiya", "Al Sharqiya", "Iraqia Sport", "Rudaw", "Karbala TV", "Al Sumaria"))
@@ -195,7 +195,8 @@ class UITests(unittest.TestCase):
 		t.mark_all()
 		self.assertTrue(len(t.marked) >= 3)
 		sp = show(T7Pick(sess, "satfirst", f))
-		sp.ok()
+		sp.mark()
+		sp.now()
 		enigma.run_timers()
 		sc = show(T7Pick(sess, "scope", f))
 		self.assertEqual(sc.marked, ["ALL"])
@@ -397,6 +398,59 @@ class UITests(unittest.TestCase):
 		self.assertTrue(r["ok"])
 		self.assertEqual(api.handle("POST", "/api/move_bouquet", {}, json.dumps({"f": f, "items": [1], "dest": "nope"}).encode(),
 			pin)[0], 200)
+
+	def test_9e_builder_order(self):
+		"""My own order: sports 1st, then Iraq 2nd, one press."""
+		from THAMER7.ui.screens import T7Builder
+		eng = self.eng()
+		sess = FakeSession()
+		b = show(T7Builder(sess))
+		i_sport = b.meta.index(("category", "sports"))
+		i_iq = b.meta.index(("country", "IQ"))
+		b["list"].moveToIndex(i_sport); b.toggle()
+		b["list"].moveToIndex(i_iq); b.toggle()
+		self.assertEqual(b.picks, [("category", "sports"), ("country", "IQ")])
+		self.assertEqual(b["list"].specs[i_sport].args[3], u"1")
+		self.assertEqual(b["list"].specs[i_iq].args[3], u"2")
+		self.assertTrue(any(p and p[0] == "sat" for p in b.meta))
+		b.apply()
+		enigma.run_timers()
+		f = b.bq
+		svc = [e for e in eng.bouquet(f).entries if e.kind in ("service", "iptv")]
+		tags = [eng.tags_of(e)[0] for e in svc]
+		ns = sum(1 for t in tags if t.category == "sports")
+		self.assertTrue(ns > 0)
+		self.assertTrue(all(t.category == "sports" for t in tags[:ns]))
+		self.assertEqual(tags[ns].country, "IQ")
+		self.assertEqual(eng.store.data["my_order"]["picks"][0], ["category", "sports"])
+		b.where()                                      # ChoiceBox answers "all bouquets"
+		self.assertEqual(b.targets, "ALL")
+		b.flip_headers(); b.apply(); enigma.run_timers()
+		b.clear()
+		self.assertEqual(b.picks, [])
+
+	def test_9f_signal_live_and_junk(self):
+		from THAMER7.ui.screens import T7Signal, T7Clean, T7Repair
+		eng = self.eng()
+		sess = FakeSession()
+		sg = show(T7Signal(sess))
+		sg.switch_tab(1); sg.switch_tab(1)
+		self.assertEqual(sg.tab, 2)
+		sg.tick(); sg.tick()
+		self.assertTrue(sg.best is not None)
+		sg.blue()
+		self.assertIsNone(sg.best)
+		sg.back()
+		eng.record_lock(sorted(p for p, _n in eng.all_satellites())[0], False)
+		sg = show(T7Signal(sess))
+		sg.blue()                                      # sink channels of the satellite that is not received
+		cl = show(T7Clean(sess))
+		cl.junk()
+		self.assertEqual(eng.junk(), [])
+		rp = show(T7Repair(sess))
+		rp.load()
+		rp.select_all()
+		self.assertEqual(len(rp.sel), len(rp.plan))
 
 
 class ListNavTests(unittest.TestCase):

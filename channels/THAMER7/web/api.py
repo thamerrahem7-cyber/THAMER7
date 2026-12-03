@@ -87,6 +87,8 @@ class Api(object):
 			"peak": eng.peak_hour(),
 			"categories": [{"id": c, "label": category_label(c, lang())} for c, _a, _e in CATEGORIES],
 			"countries": [{"id": c, "label": country_label(c, lang())} for c, _a, _e, _k in COUNTRIES],
+			"sats": [{"id": p, "label": sat_name(p, lang()), "n": n} for p, n in eng.all_satellites()],
+			"my_order": eng.store.data.get("my_order") or {},
 		}
 
 	def get_bouquet(self, eng, q, d):
@@ -187,6 +189,18 @@ class Api(object):
 			return {"ok": False, "error": "preview expired"}
 		f, res, label = p
 		return {"ok": True, "file": eng.apply_sort(f, res, label)}
+
+	def post_custom_order(self, eng, q, d):
+		"""d = {f | all: true, picks: [[kind, value], ...] in the chosen order, headers}"""
+		picks = [(p[0], int(p[1]) if p[0] == "sat" else p[1]) for p in d.get("picks", []) if len(p) == 2]
+		if not picks:
+			return {"ok": False, "error": "nothing chosen"}
+		files = [b.filename for b in eng.user_bouquets()] if d.get("all") else [d.get("f", "")]
+		eng.store.data["my_order"] = {"picks": [list(p) for p in picks], "headers": bool(d.get("headers"))}
+		eng.store.touch()
+		r = eng.custom_order_many([eng.view_of(f) for f in files if eng.bouquet(f)], picks, bool(d.get("headers")),
+			label=u"web: " + _("bd_title"))
+		return {"ok": True, "bouquets": r["bouquets"], "front": r["front"], "names": r["names"]}
 
 	@staticmethod
 	def _items(d):
