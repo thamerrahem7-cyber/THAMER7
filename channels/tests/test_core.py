@@ -1,0 +1,355 @@
+# -*- coding: utf-8 -*-
+import os
+import shutil
+import sys
+import tempfile
+import time
+import unittest
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, os.path.dirname(HERE))
+ROOT = tempfile.mkdtemp(prefix="t7root_")
+os.environ["THAMER7_ROOT"] = ROOT
+
+from THAMER7.core import paths  # noqa: E402
+paths.ROOT = ROOT
+from THAMER7.core.lamedb import LameDB, parse_ref, key_str, make_ref  # noqa: E402
+from THAMER7.core.bouquets import Bouquet, load_all  # noqa: E402
+from THAMER7.core.arabic import normalize, similarity, skeleton, detect_lang, is_hd  # noqa: E402
+from THAMER7.core.classifier import Classifier, category_of, country_of  # noqa: E402
+from THAMER7.core.engine import Engine  # noqa: E402
+from THAMER7.core import nlcmd, smart, signal, sync  # noqa: E402
+from THAMER7.core.store import Store  # noqa: E402
+from THAMER7.core.remap import picon_name  # noqa: E402
+
+NS = 0x0DCA0000  # Nilesat 7W
+
+
+def svc_block(sid, ns, tsid, onid, stype, name, prov):
+	return "%04x:%08x:%04x:%04x:%d:0\n%s\np:%s\n" % (sid, ns, tsid, onid, stype, name, prov)
+
+
+def tp_block(ns, tsid, onid, freq, pol, pos=3530):
+	return "%08x:%04x:%04x\n\ts %d:27500000:%d:4:%d:2:0\n/\n" % (ns, tsid, onid, freq * 1000, pol, pos)
+
+
+OLD = [
+	(0x1B1D, NS, 0x0802, 0x0002, 25, "Al Iraqiya", "IMN", 11747, 0),
+	(0x0010, NS, 0x0300, 0x0002, 1, "Al Sharqiya", "Sharqiya", 11900, 1),
+	(0x0011, NS, 0x0300, 0x0002, 1, "Al Sharqiya News", "Sharqiya", 11900, 1),
+	(0x0100, NS, 0x0400, 0x0002, 25, "MBC 1 HD", "MBC", 11938, 1),
+	(0x0101, NS, 0x0400, 0x0002, 1, "MBC 2", "MBC", 11938, 1),
+	(0x0102, NS, 0x0400, 0x0002, 1, "MBC 3", "MBC", 11938, 1),
+	(0x0200, NS, 0x0500, 0x0002, 1, "Al Jazeera", "JSC", 11013, 0),
+	(0x0201, NS, 0x0500, 0x0002, 1, "AD Sports 1", "ADMC", 11013, 0),
+	(0x0300, NS, 0x0600, 0x0002, 1, "Iraqia Sport", "IMN", 12054, 0),
+	(0x0301, NS, 0x0600, 0x0002, 1, "Karbala TV", "Karbala", 12054, 0),
+	(0x0302, NS, 0x0600, 0x0002, 1, "Saudi Quran", "KSA", 12054, 0),
+	(0x0303, NS, 0x0600, 0x0002, 1, "Rudaw", "Rudaw", 12054, 0),
+	(0x0304, NS, 0x0600, 0x0002, 1, "Spacetoon", "Spacetoon", 12054, 0),
+	(0x0305, NS, 0x0600, 0x0002, 1, "Abu Dhabi", "ADMC", 12054, 0),
+	(0x0306, NS, 0x0600, 0x0002, 1, "Al Sumaria", "Sumaria", 12054, 0),
+	(0x0307, NS, 0x0600, 0x0002, 1, "Al Sumaria", "Sumaria", 12054, 0),
+]
+
+
+def make_lamedb(rows):
+	tps, seen = [], set()
+	svcs = []
+	for sid, ns, tsid, onid, st, name, prov, freq, pol in rows:
+		if (ns, tsid, onid) not in seen:
+			seen.add((ns, tsid, onid))
+			tps.append(tp_block(ns, tsid, onid, freq, pol))
+		svcs.append(svc_block(sid, ns, tsid, onid, st, name, prov))
+	return "eDVB services /4/\ntransponders\n" + "".join(tps) + "end\nservices\n" + "".join(svcs) + "end\nHave a lot of bugs!\n"
+
+
+def ref_of(row):
+	return make_ref(row[4], (row[0], row[2], row[3], row[1]))
+
+
+def setup_fs():
+	if os.path.exists(ROOT):
+		shutil.rmtree(ROOT)
+	etc = ROOT + "/etc/enigma2"
+	os.makedirs(etc)
+	os.makedirs(ROOT + "/usr/share/enigma2/picon")
+	os.makedirs(ROOT + "/etc/epgimport")
+	with open(etc + "/lamedb", "w") as f:
+		f.write(make_lamedb(OLD))
+	with open(etc + "/bouquets.tv", "w") as f:
+		f.write('#NAME Bouquets (TV)\n#SERVICE 1:7:1:0:0:0:0:0:0:0:FROM BOUQUET "userbouquet.favourites.tv" ORDER BY bouquet\n')
+	lines = ["#NAME Favourites (TV)"]
+	for row in OLD:
+		lines.append("#SERVICE " + ref_of(row))
+	lines.insert(3, "#SERVICE 1:64:1:0:0:0:0:0:0:0::My Header")
+	lines.insert(4, "#DESCRIPTION My Header")
+	lines.append("#SERVICE 4097:0:1:0:0:0:0:0:0:0:http%3a//example.com/live.m3u8:MBC Drama IPTV")
+	lines.append("#DESCRIPTION MBC Drama IPTV")
+	with open(etc + "/userbouquet.favourites.tv", "w") as f:
+		f.write("\n".join(lines) + "\n")
+	iraqiya = ref_of(OLD[0])
+	open(ROOT + "/usr/share/enigma2/picon/" + picon_name(iraqiya) + ".png", "wb").write(b"PNG")
+	with open(ROOT + "/etc/epgimport/custom.channels.xml", "w") as f:
+		f.write('<channels>\n<channel id="iraqiya.iq">%s</channel> <!-- Al Iraqiya -->\n</channels>\n' % iraqiya.lower())
+	with open(etc + "/timers.xml", "w") as f:
+		f.write('<timers>\n<timer begin="1" end="2" serviceref="%s" name="News"/>\n</timers>\n' % iraqiya)
+	return etc
+
+
+class ArabicTests(unittest.TestCase):
+	def test_normalize(self):
+		self.assertEqual(normalize(u"قناة العراقيّة HD"), u"العراقيه")
+		self.assertEqual(normalize(u"MBC ٢"), u"mbc 2")
+
+	def test_cross_script(self):
+		self.assertGreater(similarity(u"العراقية", u"Al Iraqiya"), 0.85)
+		self.assertGreater(similarity(u"الشرقية", u"Al Sharqiya"), 0.85)
+		self.assertGreater(similarity(u"السومرية", u"Al Sumaria"), 0.85)
+		self.assertGreater(similarity(u"دجلة", u"Dijlah TV"), 0.85)
+		self.assertGreater(similarity(u"الجزيرة", u"Al Jazeera"), 0.85)
+
+	def test_digits_must_match(self):
+		self.assertLess(similarity(u"MBC 2", u"MBC 3"), 0.5)
+		self.assertGreater(similarity(u"MBC 1 HD", u"MBC 1"), 0.95)
+
+	def test_lang(self):
+		self.assertEqual(detect_lang(u"کوردستان ٢٤ ڕووداو"), "ku")
+		self.assertEqual(detect_lang(u"العراقية"), "ar")
+		self.assertEqual(detect_lang(u"Rudaw"), "ku")
+		self.assertTrue(is_hd(u"MBC 1 HD"))
+		self.assertFalse(is_hd(u"Shada"))
+
+
+class ClassifierTests(unittest.TestCase):
+	def test_categories(self):
+		self.assertEqual(category_of("AD Sports 1"), "sports")
+		self.assertEqual(category_of("Iraqia Sport"), "sports")
+		self.assertEqual(category_of("MBC 3"), "kids")
+		self.assertEqual(category_of("Spacetoon"), "kids")
+		self.assertEqual(category_of("Karbala TV"), "religious")
+		self.assertEqual(category_of("Al Jazeera"), "news")
+		self.assertEqual(category_of("MBC 2"), "movies")
+		self.assertEqual(category_of(u"قناة الرياضية"), "sports")
+		self.assertEqual(category_of("Al Sharqiya"), "general")
+
+	def test_countries(self):
+		self.assertEqual(country_of("Al Sharqiya"), "IQ")
+		self.assertEqual(country_of("Rudaw"), "IQ")
+		self.assertEqual(country_of("Saudi Quran"), "SA")
+		self.assertEqual(country_of("Abu Dhabi"), "AE")
+		self.assertEqual(country_of("AD Sports 1"), "AE")
+		self.assertEqual(country_of("Al Jazeera"), "QA")
+		self.assertEqual(country_of(u"العراقية"), "IQ")
+		self.assertEqual(country_of("Fox Movies"), None)
+
+
+class LamedbTests(unittest.TestCase):
+	def test_roundtrip_v4_v5(self):
+		text = make_lamedb(OLD)
+		db = LameDB.from_text(text)
+		self.assertEqual(len(db.services), len(OLD))
+		self.assertEqual(LameDB.from_text(db.to_text()).to_text(), db.to_text())
+		db.version = 5
+		db5 = LameDB.from_text(db.to_text())
+		self.assertEqual(len(db5.services), len(OLD))
+		s = db5.get((0x1B1D, 0x802, 2, NS))
+		self.assertEqual(s.name, "Al Iraqiya")
+		self.assertEqual(s.provider, "IMN")
+		self.assertEqual(s.pos, 3530)
+		self.assertEqual(db5.tp_of(s).freq, 11747)
+
+	def test_ref(self):
+		self.assertEqual(parse_ref("1:0:19:1B1D:802:2:DCA0000:0:0:0:"), (0x1B1D, 0x802, 2, NS))
+		self.assertIsNone(parse_ref("1:64:1:0:0:0:0:0:0:0::Header"))
+		self.assertIsNone(parse_ref("4097:0:1:0:0:0:0:0:0:0:http%3a//x:Y"))
+
+
+class EngineTests(unittest.TestCase):
+	def setUp(self):
+		self.etc = setup_fs()
+		self.eng = Engine(self.etc, ROOT + "/etc/enigma2/thamer7")
+
+	def test_full_repair_flow(self):
+		eng = self.eng
+		self.assertEqual(eng.repair_plan(), [])
+		h0 = eng.health()
+		# the channel moves: new frequency, tsid, sid and namespace hash; renamed in Arabic
+		new = list(OLD)
+		new[0] = (0x2B2C, NS | 0x2E3A, 0x0A00, 0x0002, 25, u"العراقية HD", "IMN", 11938, 1)
+		with open(self.etc + "/lamedb", "w") as f:
+			f.write(make_lamedb(new))
+		eng.reload_data()
+		h1 = eng.health()
+		self.assertEqual(h1["broken"], 1)
+		self.assertLess(h1["score"], h0["score"])
+		plan = eng.repair_plan()
+		self.assertEqual(len(plan), 1)
+		it = plan[0]
+		self.assertEqual(it["name"], "Al Iraqiya")
+		self.assertEqual(it["new_key"], (0x2B2C, 0x0A00, 2, NS | 0x2E3A))
+		self.assertGreaterEqual(it["confidence"], 0.85, it)
+		stats = eng.auto_repair()
+		self.assertEqual(stats["fixed"], 1)
+		self.assertEqual(stats["entries"], 1)
+		self.assertEqual(stats["picons"], 1)
+		self.assertEqual(stats["epg"], 1)
+		self.assertEqual(stats["timers"], 1)
+		new_ref = make_ref(25, it["new_key"])
+		fav = open(self.etc + "/userbouquet.favourites.tv").read()
+		self.assertIn(new_ref, fav)
+		self.assertIn(new_ref, open(ROOT + "/etc/epgimport/custom.channels.xml").read())
+		self.assertIn(new_ref, open(self.etc + "/timers.xml").read())
+		self.assertTrue(os.path.exists(ROOT + "/usr/share/enigma2/picon/" + picon_name(new_ref) + ".png"))
+		self.assertEqual(eng.health()["broken"], 0)
+		# undo puts everything back and removes the copied picon
+		snap = eng.snapshots()[-1]
+		hist = eng.history()
+		self.assertEqual(hist[0]["action"], "repair")
+		eng.undo(hist[0]["snapshot"])
+		self.assertNotIn(new_ref, open(self.etc + "/userbouquet.favourites.tv").read())
+		self.assertFalse(os.path.exists(ROOT + "/usr/share/enigma2/picon/" + picon_name(new_ref) + ".png"))
+		self.assertTrue(snap)
+
+	def test_wrong_number_not_matched(self):
+		new = [r for r in OLD if r[5] != "MBC 2"]
+		with open(self.etc + "/lamedb", "w") as f:
+			f.write(make_lamedb(new))
+		self.eng.reload_data()
+		plan = self.eng.repair_plan()
+		self.assertEqual(len(plan), 1)
+		self.assertIsNone(plan[0]["new_key"])  # must not pick MBC 3 / MBC 1
+
+	def test_sort_with_locks(self):
+		eng = self.eng
+		fav = "userbouquet.favourites.tv"
+		b = eng.bouquet(fav)
+		first = [e for e in b.entries if e.kind == "service"][0]  # Al Iraqiya (general)
+		eng.toggle_lock(fav, first)
+		res = eng.sort_preview(fav, {"preset": "country_cat"})
+		self.assertTrue(res.changed)
+		self.assertEqual(res.locked, 1)
+		services = [e for e in res.entries if e.kind == "service"]
+		self.assertEqual(services[0].ref, first.ref)  # locked stays at position 1
+		markers = [e.marker_text for e in res.entries if e.kind == "marker"]
+		self.assertIn(u"العراق", markers)
+		self.assertLess(markers.index(u"العراق"), markers.index(u"السعودية"))
+		self.assertEqual(sum(1 for e in res.entries if e.kind == "iptv"), 1)
+		eng.apply_sort(fav, res)
+		again = eng.sort_preview(fav, {"preset": "country_cat"})
+		self.assertFalse(again.moved, again.moved)  # idempotent
+
+	def test_sort_sections_hide(self):
+		res = self.eng.sort_preview("userbouquet.favourites.tv",
+			nlcmd.parse(u"الرياضة أولاً ثم العراقية، اخف الأطفال")[0])
+		svcs = [self.eng.name_of(e) for e in res.entries if e.kind in ("service", "iptv")]
+		self.assertEqual(svcs[:2], ["AD Sports 1", "Iraqia Sport"])
+		self.assertNotIn("Spacetoon", svcs)
+		self.assertEqual(len(res.hidden), 2)  # Spacetoon + MBC 3
+		self.eng.apply_sort("userbouquet.favourites.tv", res)
+		self.assertTrue(os.path.exists(self.etc + "/userbouquet.thamer7_hidden.tv"))
+		self.assertIn("thamer7_hidden", open(self.etc + "/bouquets.tv").read())
+
+	def test_duplicates_and_dead(self):
+		d = self.eng.duplicates("userbouquet.favourites.tv")
+		self.assertEqual(len(d), 1)
+		self.assertEqual(d[0]["name"], "Al Sumaria")
+		ref = ref_of(OLD[2])
+		for _i in range(3):
+			self.eng.zap_fail(ref)
+		dead = self.eng.dead()
+		self.assertEqual([x["name"] for x in dead], ["Al Sharqiya News"])
+		self.eng.zap_ok(ref, "ara")
+		self.assertEqual(self.eng.dead(), [])
+
+	def test_hd_upgrade_and_new_channels(self):
+		self.eng.new_channels()  # first run is silent and remembers what exists
+		new = list(OLD) + [(0x0400, NS, 0x0700, 2, 25, "MBC 2 HD", "MBC", 11300, 0),
+			(0x0401, NS, 0x0700, 2, 1, "Al Rasheed", "Rasheed", 11300, 0)]
+		with open(self.etc + "/lamedb", "w") as f:
+			f.write(make_lamedb(new))
+		self.eng.reload_data()
+		up = self.eng.hd_upgrades("userbouquet.favourites.tv")
+		self.assertEqual([(u["sd_name"], u["hd_name"]) for u in up], [("MBC 2", "MBC 2 HD")])
+		fresh = self.eng.new_channels()
+		self.assertEqual([f["name"] for f in fresh], ["Al Rasheed"])
+		self.assertEqual(self.eng.new_channels(), [])
+
+	def test_now_bouquet_and_events(self):
+		ks = key_str((0x0201, 0x0500, 2, NS))
+		h = time.localtime().tm_hour
+		self.eng.add_watch(ks, "AD Sports 1", 3600)
+		rows = [(ks, "AD Sports 1", time.time() - 600, 7200, u"مباراة الهلال ضد النصر"),
+			(ks, "AD Sports 1", time.time() + 3600, 3600, u"برنامج صباحي")]
+		ev = self.eng.events_from_rows(rows)
+		self.assertEqual(len(ev), 1)
+		self.assertTrue(ev[0]["live"])
+		n = self.eng.build_now_bouquet(ev)
+		self.assertGreaterEqual(n, 1)
+		self.assertIn("thamer7_now", open(self.etc + "/bouquets.tv").read().splitlines()[1])
+		self.assertTrue(h >= 0)
+
+	def test_season(self):
+		# 2027-02-20 is inside Ramadan 1448 (tabular calendar)
+		ts = time.mktime((2027, 2, 20, 12, 0, 0, 0, 0, -1))
+		self.assertTrue(smart.is_ramadan(ts))
+		self.assertFalse(smart.is_ramadan(time.mktime((2027, 5, 1, 12, 0, 0, 0, 0, -1))))
+		fav = "userbouquet.favourites.tv"
+		before = [e.ref for e in self.eng.bouquet(fav).entries if e.kind == "service"]
+		self.assertEqual(self.eng.season_tick(ts), "start")
+		self.assertEqual(self.eng.season_tick(ts), None)
+		self.assertEqual(self.eng.season_tick(time.mktime((2027, 5, 1, 12, 0, 0, 0, 0, -1))), "end")
+		after = [e.ref for e in self.eng.bouquet(fav).entries if e.kind == "service"]
+		self.assertEqual(before, after)
+
+	def test_sync_bundle(self):
+		data = self.eng.bundle()
+		other = ROOT + "/other"
+		os.makedirs(other)
+		written = sync.apply_bundle(data, other)
+		self.assertIn("userbouquet.favourites.tv", written)
+		import io
+		import zipfile
+		buf = io.BytesIO()
+		with zipfile.ZipFile(buf, "w") as z:
+			z.writestr("bouquets.tv", "x")
+			z.writestr("../evil.tv", "x")
+			z.writestr("lamedb", "x")
+		self.assertEqual(sync.apply_bundle(buf.getvalue(), other), ["bouquets.tv"])
+
+
+class NLTests(unittest.TestCase):
+	def test_parse(self):
+		r, s, u = nlcmd.parse(u"ضع القنوات العراقية أولا ثم الرياضة ثم السعودية")
+		self.assertEqual(r["sections"][:3], [{"country": "IQ"}, {"category": "sports"}, {"country": "SA"}])
+		r, s, u = nlcmd.parse(u"رتب حسب القمر ثم النوع")
+		self.assertEqual(r["levels"], ["sat", "category"])
+		r, s, u = nlcmd.parse("sports first then iraq, hide shopping, news last")
+		self.assertEqual(r["sections"][0], {"category": "sports"})
+		self.assertEqual(r["sections"][1], {"country": "IQ"})
+		self.assertEqual(r["sections"][-1], {"category": "news"})
+		self.assertEqual(r["hide"], ["shopping"])
+		self.assertIsNone(nlcmd.parse(u"مرحبا")[0])
+		self.assertEqual(nlcmd.parse(u"الوثائقية أولا")[0]["sections"][0], {"category": "documentary"})
+
+
+class SignalTests(unittest.TestCase):
+	def test_drift_and_weather(self):
+		st = Store(tempfile.mktemp())
+		now = time.time()
+		for d in range(30):
+			for p in range(2):
+				signal.record(st, "tp%d" % p, 3530, 13.0 - d * 0.1, ts=now - (29 - d) * 86400 + p)
+		v, det = signal.analyze(st, now)
+		# values go from 13 down to 10.1 over 30 days on both transponders -> dish
+		self.assertEqual(v[0]["status"], "dish")
+		st2 = Store(tempfile.mktemp())
+		t0 = now - 5 * 86400
+		seq = [12, 12, 12, 7, 6, 12, 12, 12, 6, 12, 12, 12]
+		for i, val in enumerate(seq):
+			signal.record(st2, "a", 260, val, ts=t0 + i * 1800)
+		self.assertEqual(signal.rain_events(st2["signal"]["a"], now), 2)
+
+
+if __name__ == "__main__":
+	unittest.main(verbosity=1)

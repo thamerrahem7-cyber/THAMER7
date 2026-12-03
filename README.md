@@ -17,3 +17,15 @@ wget -q --no-check-certificate https://raw.githubusercontent.com/thamerrahem7-cy
 والتعديل من: **البلجنات ← THAMER 7 Skin Setup**
 
 آخر إصدار: [Releases](https://github.com/thamerrahem7-cyber/THAMER7/releases/latest)
+
+---
+
+## 📡 THAMER 7 Channels — مدير القنوات الذكي
+
+بلجن مستقل عن السكين ويعمل معه: يصلح القنوات التي غيّرت ترددها، ويرتّب القنوات بذكاء حسب القمر أو الدولة أو النوع، ويثبّت القنوات في أرقامها، ويراقب الإشارة والطبق، وفيه لوحة تحكم من الهاتف.
+
+```bash
+wget -q --no-check-certificate https://raw.githubusercontent.com/thamerrahem7-cyber/THAMER7/main/channels-installer.sh -O - | /bin/sh
+```
+
+يحتاج صورة مبنية على Python 3، مثل OpenATV 7+ وOpenPLi 9+. التفاصيل والكود في مجلد [`channels/`](channels/).

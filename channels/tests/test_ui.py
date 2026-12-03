@@ -1,0 +1,327 @@
+# -*- coding: utf-8 -*-
+"""Runs every THAMER 7 screen, the monitor and the web API against stub Enigma2 modules."""
+import json
+import os
+import sys
+import time
+import unittest
+from xml.dom import minidom
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, os.path.join(HERE, "fake"))
+sys.path.insert(0, os.path.dirname(HERE))
+
+import test_core  # noqa: E402  (sets THAMER7_ROOT and builds the fake filesystem helpers)
+import enigma  # noqa: E402
+
+from THAMER7 import e2  # noqa: E402
+from THAMER7.core import i18n  # noqa: E402
+
+
+class FakeNav(object):
+	def __init__(self):
+		self.event = []
+		self.ref = None
+
+	def getCurrentlyPlayingServiceReference(self):
+		r = self.ref
+
+		class R(object):
+			def toString(self_):
+				return r
+		return R() if r else None
+
+	def getCurrentService(self):
+		class Svc(object):
+			def audioTracks(self_):
+				class AT(object):
+					def getNumberOfTracks(s):
+						return 1
+
+					def getTrackInfo(s, i):
+						class TI(object):
+							def getLanguage(t):
+								return "kur"
+						return TI()
+				return AT()
+
+			def frontendInfo(self_):
+				class FE(object):
+					def getFrontendStatus(s):
+						return {"tuner_locked": 1, "tuner_signal_quality_db": 1234}
+				return FE()
+		return Svc()
+
+
+class FakeSession(object):
+	def __init__(self):
+		self.opened = []
+		self.nav = FakeNav()
+
+	def open(self, cls, *a, **k):
+		return self.openWithCallback(None, cls, *a, **k)
+
+	def openWithCallback(self, cb, cls, *a, **k):
+		name = getattr(cls, "__name__", str(cls))
+		self.opened.append(name)
+		if name == "MessageBox":
+			if cb:
+				cb(True)
+			return None
+		if name == "ChoiceBox":
+			if cb:
+				cb(k["list"][0])
+			return None
+		if name == "VirtualKeyBoard":
+			if cb:
+				cb(u"الرياضة أولاً ثم العراقية")
+			return None
+		if name in ("ScanSimple", "ScanSetup"):
+			if cb:
+				cb()
+			return None
+		scr = cls(self, *a, **k)
+		show(scr)
+		return scr
+
+
+def show(scr):
+	dom = minidom.parseString(scr.skin.encode("utf-8"))  # skin must be valid XML
+	for tag in ("ePixmap", "widget"):
+		for w in dom.getElementsByTagName(tag):
+			for attr in ("pixmap", "selectionPixmap"):
+				pth = w.getAttribute(attr)
+				assert not pth or os.path.exists(pth), pth
+	for w in dom.getElementsByTagName("widget"):
+		n = w.getAttribute("name")
+		if n and n in scr and getattr(scr[n], "instance", None) is not None:
+			x, y = [int(v) for v in w.getAttribute("position").split(",")]
+			scr[n].instance.pos = enigma.ePoint(x, y)
+	for f in scr.onLayoutFinish:
+		f()
+	enigma.run_timers()
+	return scr
+
+
+class UITests(unittest.TestCase):
+	@classmethod
+	def setUpClass(cls):
+		test_core.setup_fs()
+		e2._engine[0] = None
+		cls.session = FakeSession()
+
+	def eng(self):
+		return e2.engine()
+
+	def test_1_dashboard(self):
+		from THAMER7.ui.main import T7Dashboard
+		d = show(T7Dashboard(self.session))
+		self.assertTrue(d["score"].getText().endswith("%"))
+		self.assertEqual(d["c0_title"].getText(), i18n.S["c_repair"][0])
+		d.nav(0, 1)
+		d.nav(1, 0)
+		enigma.run_timers()
+		for i in range(8):
+			d.sel_r, d.sel_c = divmod(i, 4)
+			d.open_selected()
+		self.assertIn("T7Settings", self.session.opened)
+		# selector sits behind the selected card (RTL: visual col 0 is the 4th card)
+		self.assertEqual(d.index_of(0, 3), 0)
+
+	def test_2_repair(self):
+		from THAMER7.ui.screens import T7Repair
+		new = list(test_core.OLD)
+		new[0] = (0x2B2C, test_core.NS | 0x2E3A, 0x0A00, 0x0002, 25, u"العراقية HD", "IMN", 11938, 1)
+		with open(test_core.ROOT + "/etc/enigma2/lamedb", "w") as f:
+			f.write(test_core.make_lamedb(new))
+		r = show(T7Repair(self.session))
+		self.assertEqual(len(r.plan), 1)
+		self.assertEqual(r.sel, set([0]))
+		r.toggle()
+		self.assertEqual(r.sel, set())
+		r.select_all()
+		r.apply()
+		enigma.run_timers()
+		self.assertEqual(self.eng().health()["broken"], 0)
+		r.scan()
+
+	def test_3_sort(self):
+		from THAMER7.ui.screens import T7Sort
+		s = show(T7Sort(self.session))
+		s["list"].moveToIndex(1)  # country then type
+		s.choose()
+		enigma.run_timers()
+		self.assertIn("T7Preview", self.session.opened)
+		s.type_command()
+		enigma.run_timers()
+		s["list"].moveToIndex(len(s.items) - 1)
+		s.choose()
+		self.assertIn("T7CountryOrder", self.session.opened)
+
+	def test_4_preview_apply(self):
+		from THAMER7.ui.screens import T7Preview
+		eng = self.eng()
+		f = "userbouquet.favourites.tv"
+		res = eng.sort_preview(f, {"preset": "sat_cat"})
+		p = show(T7Preview(self.session, f, res, "test", [u"سطر"], {"preset": "sat_cat"}, u"وصفة"))
+		p.save_recipe()
+		self.assertIn(u"وصفة", eng.store["recipes"])
+		p.apply()
+		enigma.run_timers()
+		self.assertEqual(p.closed, (True,))
+
+	def test_5_locks_clean(self):
+		from THAMER7.ui.screens import T7Locks, T7Clean, T7CountryOrder
+		l = show(T7Locks(self.session))
+		idx = [i for i, e in enumerate(l.entries) if e.kind == "service"][0]
+		l["list"].moveToIndex(idx)
+		before = len(self.eng().store.locks_for(l.bq))
+		l.toggle()
+		self.assertEqual(abs(len(self.eng().store.locks_for(l.bq)) - before), 1)
+		self.assertIn(i18n.S["locked"][0], l["subtitle"].getText())
+		c = show(T7Clean(self.session))
+		for _i in range(6):
+			c.switch_tab(1)
+			c.act()
+		enigma.run_timers()
+		co = show(T7CountryOrder(self.session))
+		co["list"].moveToIndex(3)
+		co.to_top()
+		co.shift(1)
+		co.save()
+
+	def test_6_signal_smart_history_settings(self):
+		from THAMER7.ui.screens import T7Signal, T7Smart, T7History, T7Settings
+		eng = self.eng()
+		now = time.time()
+		for d in range(20):
+			eng.record_signal("dca0000:500:2", 3530, 13 - d * 0.15, "11013 H 27500")
+			eng.store["signal"]["dca0000:500:2"]["recent"][-1][0] = int(now - (19 - d) * 86400)
+			days = eng.store["signal"]["dca0000:500:2"]["days"]
+			k = time.strftime("%Y%m%d", time.localtime(now))
+			v = days.pop(k)
+			days[time.strftime("%Y%m%d", time.localtime(now - (19 - d) * 86400))] = v
+		show(T7Signal(self.session))
+		eng.add_watch("201:500:2:dca0000", "AD Sports 1", 5000)
+		sm = show(T7Smart(self.session))
+		sm.rebuild()
+		sm.season()
+		h = show(T7History(self.session))
+		self.assertTrue(h.items)
+		h["list"].moveToIndex(0)
+		h.undo()
+		st = show(T7Settings(self.session))
+		st.save()
+
+	def test_7_monitor(self):
+		from THAMER7.monitor import Monitor
+		m = Monitor(self.session)
+		ref = "1:0:1:303:600:2:DCA0000:0:0:0:"  # Rudaw
+		self.session.nav.ref = ref
+		m.on_event(enigma.iPlayableService.evStart)
+		m.cur_start -= 120
+		m.on_event(enigma.iPlayableService.evTunedIn)
+		m.sample()
+		m.on_event(enigma.iPlayableService.evEnd)
+		eng = self.eng()
+		self.assertEqual(eng.store["langs"].get("303:600:2:dca0000"), "ku")
+		self.assertGreater(eng.store["watch"]["303:600:2:dca0000"]["t"], 100)
+		m.last_job = 0
+		m.tick()
+		m.stop()
+
+	def test_8_web_api(self):
+		from THAMER7.web.api import Api
+		eng = self.eng()
+		api = Api(e2.engine)
+		pin = eng.store["pin"]
+		code, ct, body = api.handle("GET", "/", {}, b"")
+		self.assertEqual(code, 200)
+		self.assertIn(b"THAMER", body)
+		self.assertEqual(api.handle("GET", "/api/status", {}, b"", "000")[0], 401)
+		code, ct, body = api.handle("GET", "/api/status", {}, b"", pin)
+		st = json.loads(body)
+		self.assertIn("health", st)
+		f = st["bouquets"][0]["file"]
+		code, ct, body = api.handle("GET", "/api/bouquet", {"f": f}, b"", pin)
+		entries = json.loads(body)["entries"]
+		order = [e["i"] for e in entries][::-1]
+		code, ct, body = api.handle("POST", "/api/bouquet/order", {}, json.dumps({"f": f, "order": order}).encode(), pin)
+		self.assertTrue(json.loads(body)["ok"], body)
+		code, ct, body = api.handle("POST", "/api/command", {}, json.dumps({"f": f, "text": u"الأخبار أولاً"}).encode(), pin)
+		d = json.loads(body)
+		self.assertTrue(d["ok"], d)
+		code, ct, body = api.handle("POST", "/api/apply", {}, json.dumps({"token": d["token"]}).encode(), pin)
+		self.assertTrue(json.loads(body)["ok"])
+		names = [e["name"] for e in json.loads(api.handle("GET", "/api/bouquet", {"f": f}, b"", pin)[2])["entries"]
+			if e["kind"] in ("service", "iptv")]
+		self.assertEqual(names[0], "Al Jazeera")
+		for path in ("/api/repair", "/api/history", "/api/signal", "/api/clean"):
+			code, ct, body = api.handle("GET", path, {}, b"", pin)
+			self.assertEqual(code, 200, (path, body))
+		h = json.loads(api.handle("GET", "/api/history", {}, b"", pin)[2])["items"]
+		snap = [x for x in h if x["snapshot"]][0]["snapshot"]
+		self.assertTrue(json.loads(api.handle("POST", "/api/undo", {}, json.dumps({"snapshot": snap}).encode(), pin)[2])["ok"])
+		code, ct, body = api.handle("GET", "/api/bundle", {}, b"", pin)
+		self.assertEqual(ct, "application/zip")
+		for _i in range(10):
+			api.handle("GET", "/api/status", {}, b"", "bad")
+		self.assertEqual(api.handle("GET", "/api/status", {}, b"", pin)[0], 429)
+
+	def test_9_plugin(self):
+		from THAMER7 import plugin
+		self.assertEqual(len(plugin.Plugins()), 4)
+		self.assertEqual(plugin.menu("mainmenu")[0][0], "THAMER 7 Channels")
+
+
+class SplashTests(unittest.TestCase):
+	def test_intro_runs_and_closes(self):
+		from THAMER7.ui.splash import T7Splash, DURATION, TICK
+		clock = [1000.0]
+		sp = show(T7Splash(FakeSession(), clock=lambda: clock[0]))
+		self.assertEqual(len(sp.letters), 7)
+		seen_front = seen_back = 0
+		while not sp.done:
+			clock[0] += TICK / 1000.0
+			sp.tick()
+			sp.anim._tick()
+			seen_front += sum(1 for i in range(8) if getattr(sp["of%d" % i], "visible", True))
+			seen_back += sum(1 for i in range(8) if getattr(sp["ob%d" % i], "visible", True))
+		self.assertEqual(sp.closed, (True,))
+		self.assertGreater(seen_front, 0)
+		self.assertGreater(seen_back, 0)
+		for i in range(7):  # every letter landed exactly on its place
+			self.assertEqual((sp["l%d" % i].instance.pos.x(), sp["l%d" % i].instance.pos.y()), sp.home[i])
+		self.assertEqual(sp["bar"].value, 100)
+
+	def test_skip(self):
+		from THAMER7.ui.splash import T7Splash
+		sp = show(T7Splash(FakeSession()))
+		sp.finish()
+		self.assertEqual(sp.closed, (True,))
+
+	def test_plugin_opens_intro_then_dashboard(self):
+		from THAMER7 import plugin
+		sess = FakeSession()
+		e2.CFG.intro.value = True
+		plugin.main(sess)
+		self.assertEqual(sess.opened[0], "T7Splash")
+
+
+class EnglishTests(unittest.TestCase):
+	def test_english_ltr(self):
+		e2.CFG.language.value = "en"
+		e2.apply_language()
+		from THAMER7.ui.main import T7Dashboard
+		from THAMER7.ui.screens import T7Clean
+		s = FakeSession()
+		d = show(T7Dashboard(s))
+		self.assertEqual(d["c0_title"].getText(), "Repair")
+		self.assertEqual(d.index_of(0, 0), 0)
+		show(T7Clean(s))
+		e2.CFG.language.value = "auto"
+		e2.apply_language()
+
+
+if __name__ == "__main__":
+	unittest.main(verbosity=2)

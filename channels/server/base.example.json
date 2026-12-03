@@ -1,0 +1,24 @@
+{
+  "version": 1,
+  "updated": "",
+  "note": "Example only. Replace every value with real data from your own receiver (lamedb) before publishing. Do not publish guessed frequencies.",
+  "channels": [
+    {
+      "name": "Example Channel",
+      "aliases": ["قناة مثال"],
+      "country": "IQ",
+      "category": "general",
+      "lang": "ar",
+      "sid": "0001",
+      "tsid": "0001",
+      "onid": "0001",
+      "ns": "0dca0000",
+      "stype": 1,
+      "provider": "Example",
+      "tp": {"kind": "s", "params": ["11000000", "27500000", "0", "4", "3530", "2", "0"]}
+    }
+  ],
+  "events": [
+    {"name": "Example tournament", "start": "2027-01-01", "end": "2027-01-15", "boost": "sports"}
+  ]
+}

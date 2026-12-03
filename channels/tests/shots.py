@@ -1,0 +1,61 @@
+# -*- coding: utf-8 -*-
+import os, sys, time
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, os.path.join(HERE, "fake")); sys.path.insert(0, os.path.dirname(HERE))
+import test_core, enigma
+from test_ui import FakeSession, show
+from render import render
+from THAMER7 import e2
+lang = sys.argv[1] if len(sys.argv) > 1 else "ar"
+out = sys.argv[2] if len(sys.argv) > 2 else "/home/claude/shots"
+os.makedirs(out, exist_ok=True)
+e2.CFG.language.value = lang; e2.apply_language()
+test_core.setup_fs()
+NS = test_core.NS
+extra = [(0x500+i, NS, 0x0900, 2, 1, n, p, 12380, 0) for i, (n, p) in enumerate([
+ ("Dijlah TV","Dijlah"),("Al Rasheed","Rasheed"),("Al Ekhbariya","KSA"),("Rotana Cinema","Rotana"),("Toyor Al Janah","Toyor"),
+ ("Sama Dubai","DMI"),("Al Arabiya","MBC"),("Iqraa","ART"),("Fatafeat","DMI"),("Al Kass 1","Kass"),("Dubai Sports","DMI"),("Nat Geo Abu Dhabi","ADMC")])]
+rows = test_core.OLD + extra
+open(test_core.ROOT + "/etc/enigma2/lamedb","w").write(test_core.make_lamedb(rows))
+fav = ["#NAME Favourites (TV)"] + ["#SERVICE " + test_core.ref_of(r) for r in rows]
+open(test_core.ROOT + "/etc/enigma2/userbouquet.favourites.tv","w").write("\n".join(fav) + "\n")
+e2._engine[0] = None
+eng = e2.engine()
+now = time.time()
+for n, hrs in (("201:500:2:dca0000", 30), ("1b1d:802:2:dca0000", 22), ("10:300:2:dca0000", 14), ("300:600:2:dca0000", 9)):
+    eng.add_watch(n, eng.db.get(tuple(int(x,16) for x in n.split(":"))).name, hrs*3600)
+for tp, base, slope, lab in (("dca0000:600:2", 12.5, 0.0, "12054 H 27500"), ("dca0000:500:2", 13.0, -0.12, "11013 H 27500"),
+                            ("dca0000:400:2", 11.2, -0.11, "11938 V 27500"), ("dca0000:300:2", 10.4, -0.01, "11900 V 27500")):
+    st = eng.store["signal"].setdefault(tp, {"pos": 3530, "days": {}, "recent": [], "label": lab})
+    for d in range(30):
+        v = base + slope * d + (0.3 if d % 3 == 0 else -0.2)
+        st["days"][time.strftime("%Y%m%d", time.localtime(now - (29 - d) * 86400))] = [v, 1, v]
+eng.toggle_lock("userbouquet.favourites.tv", eng.bouquet("userbouquet.favourites.tv").entries[0])
+res = eng.sort_preview("userbouquet.favourites.tv", {"preset": "country_cat"})
+eng.apply_sort("userbouquet.favourites.tv", res, None)
+# two channels move frequency
+new = list(rows)
+new[0] = (0x2B2C, NS | 0x2E3A, 0x0A00, 2, 25, u"العراقية HD", "IMN", 11938, 1)
+new[6] = (0x0777, NS | 0x1111, 0x0B00, 2, 1, u"الجزيرة", "JSC", 12226, 0)
+new = [r for r in new if r[5] != "Al Sharqiya News"]
+open(test_core.ROOT + "/etc/enigma2/lamedb","w").write(test_core.make_lamedb(new))
+eng.reload_data()
+for i in range(3): eng.zap_fail(test_core.ref_of(rows[4]))
+s = FakeSession()
+from THAMER7.ui.main import T7Dashboard
+from THAMER7.ui import screens as S
+def snap(scr, name):
+    for _ in range(60):
+        enigma.run_timers(3); time.sleep(0.03)
+    p = render(scr, "%s/%s_%s.png" % (out, lang, name)); print(p)
+snap(show(T7Dashboard(s)), "1_dashboard")
+r = show(S.T7Repair(s)); snap(r, "2_repair")
+p = show(S.T7Preview(s, "userbouquet.favourites.tv", eng.sort_preview("userbouquet.favourites.tv", e2.engine().parse_command(u"الرياضة أولاً ثم العراقية ثم السعودية" if lang=="ar" else "sports first then iraq then saudi")[0]),
+    u"الرياضة أولاً ثم العراقية ثم السعودية" if lang=="ar" else "sports first then iraq then saudi",
+    e2.engine().parse_command(u"الرياضة أولاً ثم العراقية ثم السعودية" if lang=="ar" else "sports first then iraq then saudi")[1], {}, "x"))
+snap(p, "3_preview")
+snap(show(S.T7Sort(s)), "4_sort")
+c = show(S.T7Clean(s)); c.switch_tab(1); enigma.run_timers(); snap(c, "5_clean")
+snap(show(S.T7Signal(s)), "6_signal")
+snap(show(S.T7Locks(s)), "7_locks")
+snap(show(S.T7Settings(s)), "8_settings")
