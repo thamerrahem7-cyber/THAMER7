@@ -452,6 +452,66 @@ class UITests(unittest.TestCase):
 		rp.select_all()
 		self.assertEqual(len(rp.sel), len(rp.plan))
 
+	def test_9g_services(self):
+		from THAMER7.ui import services as SV
+		eng = self.eng()
+		os.makedirs(test_core.ROOT + "/media/usb", exist_ok=True)
+		sess = FakeSession()
+		hub = show(SV.T7Services(sess))
+		keys = [m for m in hub.meta if m]
+		self.assertEqual(len(keys), 11)
+		for k in keys:                                 # every service opens without errors
+			if k in ("history", "locks"):
+				continue
+			hub["list"].moveToIndex(hub.meta.index(k))
+			hub.ok()
+			enigma.run_timers()
+		for name in ("T7Matches", "T7Phone", "T7Report", "T7Kids", "T7Profiles", "T7Share", "T7Vault", "T7Picons", "T7Check"):
+			self.assertIn(name, sess.opened)
+		# backup now, then restore it (the GUI restart is not run in tests)
+		v = show(SV.T7Vault(sess)); enigma.run_timers()
+		v.backup(); enigma.run_timers()
+		self.assertTrue(any(m and m[0] == "restore" for m in v.meta))
+		calls = []
+		old = e2.hard_restart
+		e2.hard_restart = lambda lines=None: calls.append(lines)
+		try:
+			v.restore([m for m in v.meta if m and m[0] == "restore"][0][1])
+		finally:
+			e2.hard_restart = old
+		# matches from the (fake) guide: the studio show is left out
+		mt = show(SV.T7Matches(sess)); enigma.run_timers()
+		titles = [m["title"] for m in mt.matches]
+		self.assertIn(u"الهلال ضد النصر", titles)
+		self.assertNotIn(u"استوديو تحليلي", titles)
+		self.assertTrue(mt.matches[0]["live"])
+		mt.toggle_free(); mt.toggle_free()
+		mt.remind()
+		# kids mode on with a PIN, then off
+		kd = show(SV.T7Kids(sess))
+		kd.on, kd.pin = True, "1234"
+		kd.save()
+		self.assertTrue(os.path.exists(eng.etc + "/userbouquet.thamer7_kids.tv"))
+		kd2 = show(SV.T7Kids(sess))
+		self.assertFalse(kd2.unlocked)                 # asks for the PIN when kids mode is on
+		kd2.unlocked = True
+		kd2.on = False
+		kd2.save()
+		# profiles
+		pf = show(SV.T7Profiles(sess))
+		pf.new()
+		self.assertEqual(len(pf.items_), 1)
+		# share code screen shows the saved order code
+		eng.store.data["my_order"] = {"picks": [["category", "sports"]], "headers": False}
+		sh = show(SV.T7Share(sess))
+		self.assertTrue(sh.code.startswith("T7-"))
+		ck = show(SV.T7Check(sess)); enigma.run_timers()
+		self.assertTrue(ck.results)
+		rp = show(SV.T7Report(sess)); enigma.run_timers()
+		from THAMER7.ui.main import T7Dashboard
+		d = show(T7Dashboard(sess))
+		d.open_card("services")
+
 
 class ListNavTests(unittest.TestCase):
 	def test_cursor_moves_skips_headers_and_pages(self):

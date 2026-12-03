@@ -37,6 +37,8 @@ _c.peer_pin = ConfigText(default="", fixed_size=False)
 _c.last_bouquet = ConfigText(default="", fixed_size=False)
 _c.output = ConfigSelection(default="new", choices=[("new", u"مفضلة جديدة / New bouquet"), ("inplace", u"نفس المفضلة / Same bouquet")])
 _c.output_name = ConfigText(default=u"مرتبة - THAMER 7", fixed_size=False)
+_c.auto_backup = ConfigYesNo(default=True)
+_c.picon_url = ConfigText(default="", fixed_size=False)
 
 CFG = _c
 
@@ -252,3 +254,175 @@ def pull_from_peer(cb):
 		except Exception as e:
 			cb(False, str(e))
 	threads.deferToThread(get).addCallbacks(ok, lambda f: cb(False, str(f.value)))
+
+
+# ====================================================================== 1.9 receiver services
+def match_rows(eng, hours=24):
+	"""EPG rows for every sports channel in the user's bouquets (for "today's matches")."""
+	try:
+		from enigma import eEPGCache
+		cache = eEPGCache.getInstance()
+	except Exception:
+		return []
+	rows = []
+	for ref, name, fta, pos, sports in eng.sports_channels():
+		try:
+			res = cache.lookupEvent(["IBDT", (ref, 0, -1, hours * 60)]) or []
+		except Exception:
+			res = []
+		for r in res:
+			try:
+				begin, dur, title = int(r[1]), int(r[2]), r[3]
+			except (IndexError, TypeError, ValueError):
+				continue
+			if title:
+				rows.append({"ref": ref, "channel": name, "begin": begin, "dur": dur, "title": title, "fta": fta,
+					"pos": pos, "sports": sports})
+	return rows
+
+
+def add_timer(ref, begin, end, name, justplay):
+	"""Reminder (zap) or recording timer. Returns None on success, else the reason."""
+	try:
+		import NavigationInstance
+		from RecordTimer import RecordTimerEntry
+		from ServiceReference import ServiceReference
+		if justplay:
+			b, e = int(begin) - 60, int(begin) + 60
+		else:
+			b, e = int(begin) - 120, int(end) + 600
+		t = RecordTimerEntry(ServiceReference(ref), b, e, name, u"THAMER 7", None, justplay=justplay)
+		conflict = NavigationInstance.instance.RecordTimer.record(t)
+		if conflict:
+			return u"conflict"
+		return None
+	except Exception as ex:
+		return str(ex)
+
+
+def set_parental(on, pin):
+	"""Turn Enigma2's own service PIN on (with our blacklist) or off."""
+	try:
+		pc = config.ParentalControl
+		if on:
+			pc.configured.value = True
+			pc.servicepinactive.value = True
+			try:
+				pc.servicepin[0].value = int(pin)
+			except Exception:
+				pass
+			try:
+				pc.type.value = "blacklist"
+			except Exception:
+				pass
+		else:
+			pc.servicepinactive.value = False
+		pc.save()
+		from Components.ParentalControl import parentalControl
+		try:
+			parentalControl.open()
+		except Exception:
+			try:
+				parentalControl.reloadLists()
+			except Exception:
+				pass
+		return True
+	except Exception as e:
+		print("[THAMER7] parental control: %s" % e)
+		return False
+
+
+def hard_restart(settings_lines=None):
+	"""Write tuner settings and restart the GUI without letting it overwrite them."""
+	from .core import vault
+	eng = engine()
+	vault.merge_settings(eng.etc, settings_lines or [])
+	eng.store.save(force=True)
+	os.system("sync; killall -9 enigma2")
+
+
+def zap(ref):
+	try:
+		from enigma import eServiceReference
+		ses = session()
+		try:
+			from Screens.InfoBar import InfoBar
+			if InfoBar.instance:
+				InfoBar.instance.servicelist.setCurrentSelection(eServiceReference(ref))
+				InfoBar.instance.servicelist.zap()
+				return True
+		except Exception:
+			pass
+		ses.nav.playService(eServiceReference(ref))
+		return True
+	except Exception as e:
+		print("[THAMER7] zap: %s" % e)
+		return False
+
+
+def remote(key):
+	"""Remote-control keys from the phone panel."""
+	try:
+		if key in ("ch+", "ch-"):
+			from Screens.InfoBar import InfoBar
+			ib = InfoBar.instance
+			if key == "ch+":
+				ib.zapDown() if hasattr(ib, "zapDown") else ib.servicelist.moveDown()
+			else:
+				ib.zapUp() if hasattr(ib, "zapUp") else ib.servicelist.moveUp()
+			return True
+		if key in ("vol+", "vol-", "mute"):
+			try:
+				from Components.VolumeControl import VolumeControl
+				vc = VolumeControl.instance
+				{"vol+": vc.volUp, "vol-": vc.volDown, "mute": vc.volMute}[key]()
+			except Exception:
+				from enigma import eDVBVolumecontrol
+				v = eDVBVolumecontrol.getInstance()
+				{"vol+": v.volumeUp, "vol-": v.volumeDown, "mute": v.volumeToggleMute}[key]()
+			return True
+	except Exception as e:
+		print("[THAMER7] remote %s: %s" % (key, e))
+	return False
+
+
+def now_playing():
+	"""{name, ref, event, begin, dur, volume, muted}"""
+	out = {"name": u"", "ref": u"", "event": u"", "begin": 0, "dur": 0}
+	try:
+		ses = session()
+		ref = ses.nav.getCurrentlyPlayingServiceReference()
+		svc = ses.nav.getCurrentService()
+		out["ref"] = ref.toString() if ref else u""
+		info = svc and svc.info()
+		if info:
+			out["name"] = (info.getName() or u"").replace("\xc2\x86", "").replace("\xc2\x87", "")
+			ev = info.getEvent(0)
+			if ev:
+				out.update(event=ev.getEventName() or u"", begin=ev.getBeginTime() or 0, dur=ev.getDuration() or 0)
+	except Exception:
+		pass
+	try:
+		from enigma import eDVBVolumecontrol
+		v = eDVBVolumecontrol.getInstance()
+		out["volume"], out["muted"] = v.getVolume(), bool(v.isMuted())
+	except Exception:
+		pass
+	return out
+
+
+def panel_url():
+	return "http://%s:%d/" % (local_ip(), CFG.port.value)
+
+
+def qr_png(text, path="/tmp/thamer7_qr.png", size_px=420):
+	from .core import qr
+	return qr.save_png(text, path, size_px)
+
+
+def picon_dest():
+	from .core import paths
+	dirs = paths.picon_dirs()
+	if dirs:
+		return dirs[0]
+	return paths.p("/usr/share/enigma2/picon")

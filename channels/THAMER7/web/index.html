@@ -89,6 +89,16 @@ h3{margin:4px 0 12px;font-size:18px}
 .sheet.on{display:flex}
 .sheet .in{background:var(--card2);border-radius:22px 22px 0 0;padding:18px;width:100%;max-width:560px}
 .sheet select,.sheet input[type=number]{width:100%;margin:10px 0;background:var(--card);border:1px solid var(--line);border-radius:12px;padding:12px;font-size:16px}
+.nowcard h3{margin:6px 0 2px;font-size:22px}
+.pbar{height:6px;border-radius:9px;background:#ffffff12;margin-top:10px;overflow:hidden}.pbar i{display:block;height:100%;width:0;background:linear-gradient(90deg,var(--violet),var(--teal));transition:width .6s}
+.rem{display:grid;grid-template-columns:1fr 1fr 1fr;gap:10px}
+.rbtn{border:1px solid #ffffff18;background:linear-gradient(180deg,#ffffff12,#ffffff06);border-radius:18px;padding:18px 6px;font-weight:800;font-size:18px;color:var(--text);cursor:pointer;transition:.12s}
+.rbtn:active{transform:scale(.95);background:#7c5cff44}.rbtn.big{font-size:24px}
+.mrow{display:flex;gap:10px;align-items:center;padding:10px 12px;border-radius:14px;background:var(--card);margin-bottom:8px}
+.mrow .tm{font-weight:800;min-width:54px;text-align:center}.mrow .live{color:#FF5C7A}
+.mrow .nm{flex:1;min-width:0}.mrow small{color:var(--muted)}
+.tag.free{background:#34d39933;color:#34d399}.tag.enc{background:#ffc85733;color:#ffc857}
+.code{font-size:26px;font-weight:800;letter-spacing:1px;color:var(--teal);direction:ltr;text-align:center;padding:12px;border:1px dashed #00d4b466;border-radius:14px}
 .chips{display:flex;flex-wrap:wrap;gap:8px}
 .chip{position:relative;border:1px solid #ffffff18;background:#ffffff08;border-radius:999px;padding:8px 14px;cursor:pointer;font-size:14px;transition:.15s;color:var(--text)}
 .chip small{color:var(--muted);margin-inline-start:4px}
@@ -196,6 +206,28 @@ select{background:var(--card);border:1px solid var(--line);border-radius:12px;pa
 
   <section class="panel" id="p-signal"><div class="card"><h3 data-t="signal"></h3><div id="sigList"></div></div></section>
 
+  <section class="panel" id="p-remote">
+    <div class="card nowcard"><small class="muted" data-t="now"></small><h3 id="nowName">--</h3><p class="muted" id="nowEv"></p>
+      <div class="pbar"><i id="nowBar"></i></div></div>
+    <div class="card"><div class="rem">
+      <button class="rbtn" onclick="rk('ch-')">CH −</button><button class="rbtn big" onclick="rk('mute')">🔇</button><button class="rbtn" onclick="rk('ch+')">CH +</button>
+      <button class="rbtn" onclick="rk('vol-')">VOL −</button><span></span><button class="rbtn" onclick="rk('vol+')">VOL +</button>
+    </div></div>
+    <div class="card"><h3 data-t="matches"></h3><div id="mList"><div class="spin"></div></div></div>
+    <div class="card"><h3 data-t="zapList"></h3><div id="zList"></div></div>
+  </section>
+
+  <section class="panel" id="p-more">
+    <div class="card"><h3 data-t="vault"></h3><p class="muted" data-t="vaultHelp"></p>
+      <button class="btn teal" onclick="vaultNow()" data-t="vaultNow"></button><div id="vList" style="margin-top:12px"></div></div>
+    <div class="card"><h3 data-t="shareTitle"></h3><p class="muted" data-t="shareHelp"></p>
+      <div class="code" id="myCode">--</div>
+      <div class="cmd" style="margin-top:12px"><input id="codeIn" placeholder="T7-...."><button class="btn" onclick="useCode()" data-t="apply"></button></div></div>
+    <div class="card"><h3 data-t="importTitle"></h3><p class="muted" data-t="importHelp"></p>
+      <input type="file" id="impFile" accept=".zip" style="margin:8px 0"><button class="btn alt" onclick="importList()" data-t="importBtn"></button></div>
+    <div class="card"><h3 data-t="report"></h3><div id="repBox"></div></div>
+  </section>
+
   <section class="panel" id="p-history">
     <div class="card"><h3 data-t="history"></h3><div id="histList"></div></div>
     <div class="card"><h3 data-t="sync"></h3><p class="muted" data-t="syncHelp"></p>
@@ -221,7 +253,12 @@ select{background:var(--card);border:1px solid var(--line);border-radius:12px;pa
 <div class="bar" id="bar" style="display:none"><button class="btn teal" onclick="saveOrder()" data-t="saveOrder"></button></div>
 
 <script>
-var T={ar:{bdTitle:"رتّب على ذوقك",bdHelp:"اضغط على ما تريده أولاً ثم ثانياً ثم ثالثاً... يظهر رقمه عليه، ثم اضغط «رتّب الآن». باقي القنوات تبقى بعدها بترتيبها.",
+var T={ar:{t_remote:"الريموت",t_more:"المزيد",now:"الآن",matches:"مباريات اليوم",zapList:"قنوات مفضلتك",noMatches:"لا توجد مباريات في دليل البرامج",
+watch:"شاهد",remind:"تذكير",record:"تسجيل",timerOk:"تمت الإضافة",vault:"النسخ الاحتياطي",vaultHelp:"نسخة كاملة على فلاشة أو هارد الرسيفر، تستعيدها بعد التفليش",
+vaultNow:"نسخة احتياطية الآن",noMedia:"لا توجد فلاشة أو هارد في الرسيفر",shareTitle:"مشاركة الترتيب",shareHelp:"أرسل هذا الرمز لصديقك، أو اكتب رمزه هنا لتطبيق ترتيبه",
+importTitle:"استيراد قائمة",importHelp:"اختر ملف القائمة (zip) الذي نزّلته من رسيفر آخر",importBtn:"استيراد",imported:"تم استيراد %d ملف",
+report:"التقرير الأسبوعي",hoursW:"ساعات المشاهدة",fixedW:"قنوات أُصلحت",newW:"قنوات جديدة",healthW:"صحة القائمة",badCode:"الرمز غير صحيح",
+bdTitle:"رتّب على ذوقك",bdHelp:"اضغط على ما تريده أولاً ثم ثانياً ثم ثالثاً... يظهر رقمه عليه، ثم اضغط «رتّب الآن». باقي القنوات تبقى بعدها بترتيبها.",
 bdTypes:"الأنواع",bdCountries:"الدول",bdSats:"الأقمار",bdHeaders:"إضافة عناوين للأقسام",bdAllBq:"تطبيق على كل المفضلات",bdApply:"رتّب الآن",bdClear:"مسح",
 bdNone:"لم تختر شيئاً بعد",bdDone:"تم: %d قناة صارت في أول القائمة",selAll:"تحديد الكل",selN:"%d قناة محددة",mDel:"🗑 حذف",mTop:"⇡ لأول القائمة",mBottom:"⇣ لآخر القائمة",mPos:"↕ لرقم معين",mBq:"➜ لمفضلة أخرى",mInvert:"عكس التحديد",
 mPosHelp:"اكتب رقم القناة التي ستوضع القنوات المحددة قبلها",mKeep:"نسخ مع الإبقاء هنا (بدلاً من النقل)",mGo:"تنفيذ",cancel:"إلغاء",
@@ -236,7 +273,12 @@ undo:"تراجع",undone:"تم التراجع",none:"لا شيء هنا",underst
 badpin:"الرمز غير صحيح",confirmUndo:"إرجاع القنوات كما كانت قبل هذا التغيير؟",confirmRemove:"حذف القناة من المفضلة؟",
 missing:"غير موجودة",dish:"يبدو أن الطبق انحرف",lnb:"غالباً LNB أو الكابل",partial:"انخفاض في بعض الترددات",weather:"طقس",ok:"مستقرة",
 newch:"قنوات جديدة",hd:"ترقية HD",deadT:"متوقفة",dupT:"مكررة",noSignal:"لا توجد قياسات بعد",was:"كانت:",scan:"من البحث",community:"من المجتمع",notFound:"لم يُعثر على بديل"},
-en:{bdTitle:"Your own order",bdHelp:"Tap what you want 1st, then 2nd, 3rd... its number appears on it, then press Sort now. Everything else follows in its old order.",
+en:{t_remote:"Remote",t_more:"More",now:"Now",matches:"Today's matches",zapList:"Your channels",noMatches:"No matches in the guide",
+watch:"Watch",remind:"Remind",record:"Record",timerOk:"Added",vault:"Backup",vaultHelp:"A full backup on the receiver's USB/HDD, to restore after flashing",
+vaultNow:"Back up now",noMedia:"No USB or HDD in the receiver",shareTitle:"Share your order",shareHelp:"Send this code to a friend, or type theirs here",
+importTitle:"Import a list",importHelp:"Choose the list file (zip) downloaded from another receiver",importBtn:"Import",imported:"%d files imported",
+report:"Weekly report",hoursW:"Hours watched",fixedW:"Channels fixed",newW:"New channels",healthW:"List health",badCode:"Invalid code",
+bdTitle:"Your own order",bdHelp:"Tap what you want 1st, then 2nd, 3rd... its number appears on it, then press Sort now. Everything else follows in its old order.",
 bdTypes:"Types",bdCountries:"Countries",bdSats:"Satellites",bdHeaders:"Add section headers",bdAllBq:"Apply to all bouquets",bdApply:"Sort now",bdClear:"Clear",
 bdNone:"Nothing chosen yet",bdDone:"Done: %d channels are now at the top",selAll:"Select all",selN:"%d channels selected",mDel:"🗑 Delete",mTop:"⇡ To top",mBottom:"⇣ To bottom",mPos:"↕ To number",mBq:"➜ To bouquet",mInvert:"Invert",
 mPosHelp:"Type the channel number the selected channels go before",mKeep:"Copy and keep here (instead of move)",mGo:"Apply",cancel:"Cancel",
@@ -268,7 +310,7 @@ function toast(m){var e=$("toast");e.textContent=m;e.classList.add("on");clearTi
 function paint(){document.documentElement.lang=L;document.documentElement.dir=L=="ar"?"rtl":"ltr";
 document.querySelectorAll("[data-t]").forEach(function(e){e.textContent=t(e.dataset.t)});
 document.querySelectorAll("[data-ph]").forEach(function(e){e.placeholder=t(e.dataset.ph)});
-var tabs=[["order","t_order","list"],["smart","t_smart","spark"],["repair","t_repair","wrench"],["signal","t_signal","dish"],["history","t_history","clock"]];
+var tabs=[["remote","t_remote","tv"],["order","t_order","list"],["smart","t_smart","spark"],["repair","t_repair","wrench"],["signal","t_signal","dish"],["history","t_history","clock"],["more","t_more","spark"]];
 $("tabs").innerHTML=tabs.map(function(x){return '<button class="tab" data-p="'+x[0]+'">'+svg(x[2])+t(x[1])+'</button>'}).join("");
 document.querySelectorAll("[data-ic]").forEach(function(e){e.innerHTML=svg(e.dataset.ic)});
 document.querySelectorAll(".tab").forEach(function(b){b.onclick=function(){show(b.dataset.p)}});show(ls("t7tab")||"order")}
@@ -281,7 +323,7 @@ function start(){$("login").style.display="none";$("app").style.display="block";
 function show(p){ls("t7tab",p);document.querySelectorAll(".panel").forEach(function(x){x.classList.toggle("on",x.id=="p-"+p)});
 document.querySelectorAll(".tab").forEach(function(x){x.classList.toggle("on",x.dataset.p==p)});
 $("bar").style.display=(p=="order"&&dirty)?"flex":"none";
-if(!S)return;if(p=="repair")loadRepair();if(p=="signal")loadSignal();if(p=="history")loadHistory()}
+if(!S)return;if(p=="remote")loadRemote();if(p=="more")loadMore();if(p=="repair")loadRepair();if(p=="signal")loadSignal();if(p=="history")loadHistory()}
 function renderStatus(){var h=S.health,c=h.score>=85?"#34D399":h.score>=60?"#FFC857":"#FF5C7A";
 var fg=$("ringfg");fg.style.stroke=c;setTimeout(function(){fg.style.strokeDashoffset=314.16*(1-h.score/100)},60);
 countTo($("score"),h.score,"%");countTo($("sTotal"),h.total);countTo($("sBroken"),h.broken);countTo($("sDead"),h.dead);countTo($("sDups"),h.duplicates)}
@@ -375,10 +417,32 @@ h+=d.details.map(function(x){var vals=x.series.filter(function(v){return v!=null
 return '<div class="row"><div class="nm"><div>'+esc(x.sat)+' · '+esc(x.label||x.tp)+'</div><small><bdi>'+(x.avg!=null?x.avg+' dB':'--')+'</bdi> · <bdi>'+(x.change>0?'+':'')+x.change+' dB</bdi></small></div><div class="spark">'+
 x.series.map(function(v){return v==null?'<i style="height:2px;opacity:.2"></i>':'<i style="height:'+(6+(v-lo)/r*28)+'px;background:'+(x.status=="ok"?"#00D4B4":"#FF5C7A")+'"></i>'}).join("")+'</div></div>'}).join("");
 $("sigList").innerHTML=h||'<p class="muted">'+t("noSignal")+'</p>'})}
+function rk(k){api("/api/remote",{key:k}).then(function(){setTimeout(loadNow,900)})}
+function loadNow(){api("/api/now").then(function(n){$("nowName").textContent=n.name||"--";$("nowEv").textContent=n.event||"";
+var p=n.dur?Math.max(0,Math.min(100,(Date.now()/1000-n.begin)/n.dur*100)):0;$("nowBar").style.width=p+"%"})}
+var NOWT=null;function loadRemote(){loadNow();clearInterval(NOWT);NOWT=setInterval(function(){if($("p-remote").classList.contains("on"))loadNow()},8000);
+api("/api/matches").then(function(d){$("mList").innerHTML=d.items.map(function(m,i){var c=m.channels[0],tm=new Date(m.begin*1000);
+var hh=("0"+tm.getHours()).slice(-2)+":"+("0"+tm.getMinutes()).slice(-2);
+return '<div class="mrow"><div class="tm'+(m.live?' live':'')+'">'+(m.live?'●':hh)+'</div><div class="nm"><div>'+esc(m.title)+'</div><small>'+esc(m.channels.map(function(x){return x.name}).slice(0,3).join(" · "))+
+' <span class="tag '+(c.fta?'free':'enc')+'">'+(c.fta?'FTA':'$')+'</span></small></div><button class="ico" data-z="'+i+'" title="watch">▶</button><button class="ico" data-r="'+i+'" title="remind">⏰</button></div>'}).join("")||'<p class="muted">'+t("noMatches")+'</p>';
+document.querySelectorAll("#mList [data-z]").forEach(function(b){b.onclick=function(){api("/api/zap",{ref:d.items[+b.dataset.z].channels[0].ref}).then(function(){setTimeout(loadNow,1500)})}});
+document.querySelectorAll("#mList [data-r]").forEach(function(b){b.onclick=function(){var m=d.items[+b.dataset.r];api("/api/timer",{ref:m.channels[0].ref,begin:m.begin,end:m.begin+m.dur,title:m.title,justplay:true}).then(function(r){toast(r.ok?t("timerOk"):(r.error||"?"))})}})});
+api("/api/bouquet?f="+encodeURIComponent(BQ||S.main)).then(function(d){var n=0;$("zList").innerHTML=d.entries.filter(function(e){return e.kind=="service"}).slice(0,200).map(function(e){n++;
+return '<div class="mrow" data-ref="'+esc(e.ref||"")+'"><div class="tm">'+e.n+'</div><div class="nm"><div>'+esc(e.name)+'</div><small>'+esc([e.country,e.cat].filter(Boolean).join(" · "))+'</small></div><button class="ico">▶</button></div>'}).join("");
+document.querySelectorAll("#zList .mrow").forEach(function(r){r.querySelector(".ico").onclick=function(){api("/api/zap",{ref:r.dataset.ref}).then(function(){setTimeout(loadNow,1500)})}})})}
+function loadMore(){api("/api/vault").then(function(d){$("vList").innerHTML=(d.media.length?"":'<p class="err">'+t("noMedia")+'</p>')+d.items.map(function(b){return '<div class="mrow"><div class="nm"><div>'+new Date(b.t*1000).toLocaleString()+'</div><small>'+esc(b.media)+' · '+(b.size/1048576).toFixed(1)+' MB</small></div><a class="btn alt" style="text-decoration:none" href="/api/vault_file?pin='+PIN+'&name='+encodeURIComponent(b.name)+'">⬇</a></div>'}).join("")});
+api("/api/order_code").then(function(d){$("myCode").textContent=d.code||"--"});
+api("/api/report").then(function(r){$("repBox").innerHTML=[[t("hoursW"),r.hours],[t("fixedW"),r.fixed],[t("newW"),r.new],[t("healthW"),r.health+"%"]].map(function(x){return '<div class="mrow"><div class="nm"><div>'+x[0]+'</div></div><b>'+x[1]+'</b></div>'}).join("")+
+(r.top||[]).map(function(x){return '<div class="mrow"><div class="nm"><div>★ '+esc(x[0])+'</div></div><small>'+x[1]+' h</small></div>'}).join("")})}
+function vaultNow(){api("/api/vault_backup",{}).then(function(d){toast(d.ok?"✓ "+d.name:t("noMedia"));loadMore()})}
+function useCode(){var c=$("codeIn").value.trim();if(!c)return;api("/api/order_code",{code:c,f:BQ}).then(function(d){if(!d.ok){toast(t("badCode"));return}toast(tf("bdDone",d.front));loadBouquet()})}
+function importList(){var f=$("impFile").files[0];if(!f)return;var rd=new FileReader();rd.onload=function(){var b64=rd.result.split(",")[1];
+api("/api/bundle_import",{data:b64}).then(function(d){toast(d.ok?tf("imported",d.files):(d.error||"?"));refreshStatus(function(){fillBq();loadBouquet()})})};rd.readAsDataURL(f)}
 function loadHistory(){api("/api/history").then(function(d){$("histList").innerHTML=d.items.map(function(x){var dt=new Date(x.t*1000);
 return '<div class="row"><div class="nm"><div>'+esc((x.summary||x.action).split("\n")[0])+'</div><small>'+dt.toLocaleString()+'</small></div>'+(x.snapshot?'<button class="btn alt" data-s="'+esc(x.snapshot)+'">'+t("undo")+'</button>':'')+'</div>'}).join("")||'<p class="muted">'+t("none")+'</p>';
 document.querySelectorAll("#histList [data-s]").forEach(function(b){b.onclick=function(){if(confirm(t("confirmUndo")))api("/api/undo",{snapshot:b.dataset.s}).then(function(){toast(t("undone"));loadHistory();loadBouquet();refreshStatus()})}})})}
 L=ls("t7lang")||"ar";PIN=ls("t7pin")||"";paint();
+(function(){var m=/pin=(\d+)/.exec(location.hash||"");if(m){PIN=m[1];ls("t7pin",PIN);history.replaceState(null,"",location.pathname)}})();
 if(PIN){api("/api/status").then(function(s){S=s;start()}).catch(function(){})}else{$("login").style.display="block"}
 </script>
 </body>

@@ -363,6 +363,53 @@ def glyph(name, px):
 		g.circle(48, 50, 36)
 		g.circle(64, 40, 30, 0)
 		g.poly(star_pts(76, 66, 10, 4, 4))
+	elif name == "phone":
+		g.rrect(28, 8, 72, 92, 12, outline=255, w=7)
+		L([(42, 18), (58, 18)], 5)
+		g.circle(50, 80, 5)
+	elif name == "users":
+		g.circle(36, 34, 15)
+		g.d.pieslice([10 * g.k, 52 * g.k, 62 * g.k, 104 * g.k], 180, 360, fill=255)
+		g.circle(68, 30, 12)
+		g.d.pieslice([48 * g.k, 46 * g.k, 90 * g.k, 88 * g.k], 180, 360, fill=255)
+		g.d.rectangle([0, 78 * g.k, 100 * g.k, 100 * g.k], fill=0)
+	elif name == "child":
+		g.circle(50, 30, 18)
+		g.circle(36, 16, 7)
+		g.circle(64, 16, 7)
+		g.d.pieslice([22 * g.k, 52 * g.k, 78 * g.k, 108 * g.k], 180, 360, fill=255)
+		g.d.rectangle([0, 82 * g.k, 100 * g.k, 100 * g.k], fill=0)
+		g.circle(43, 30, 3, 0)
+		g.circle(57, 30, 3, 0)
+	elif name == "share":
+		L([(28, 50), (70, 26)], 7)
+		L([(28, 50), (70, 74)], 7)
+		g.circle(28, 50, 13)
+		g.circle(72, 25, 13)
+		g.circle(72, 75, 13)
+	elif name == "save":
+		L([(50, 14), (50, 58)], 9)
+		L([(32, 42), (50, 60), (68, 42)], 9)
+		L([(16, 62), (16, 84), (84, 84), (84, 62)], 8)
+	elif name == "image":
+		g.rrect(10, 18, 90, 82, 10, outline=255, w=7)
+		g.poly([(20, 74), (42, 46), (56, 62), (66, 52), (82, 74)])
+		g.circle(68, 34, 7)
+	elif name == "report":
+		g.rrect(18, 10, 82, 90, 10, outline=255, w=7)
+		L([(32, 70), (32, 58)], 7)
+		L([(46, 70), (46, 42)], 7)
+		L([(60, 70), (60, 50)], 7)
+		L([(32, 28), (66, 28)], 6)
+	elif name == "qr":
+		for x, y in ((12, 12), (58, 12), (12, 58)):
+			g.rrect(x, y, x + 30, y + 30, 6, outline=255, w=6)
+			g.rrect(x + 10, y + 10, x + 20, y + 20, 2)
+		for x, y in ((60, 60), (76, 60), (60, 76), (76, 76), (68, 68)):
+			g.rrect(x, y, x + 10, y + 10, 2)
+	elif name == "shield":
+		g.poly([(50, 8), (86, 22), (82, 58), (50, 92), (18, 58), (14, 22)])
+		L([(34, 50), (46, 62), (68, 38)], 8, fill=0)
 	m = g.mask()
 	if name == "dish":
 		m = _fit(m.transpose(Image.FLIP_LEFT_RIGHT), 0.9)

@@ -156,6 +156,15 @@ class T7Dashboard(T7Screen):
 		if self.anim.enabled:
 			self.every(self._pulse, 160)
 		self.later(self.load_metrics, 90)
+		self.later(self._first_open, 1500)
+
+	def _first_open(self):
+		"""After a fresh flash offer the backup found on USB/HDD once; once a week show the report."""
+		from . import services
+		try:
+			services.offer_restore(self.session)
+		except Exception as ex:
+			print("[THAMER7] offer restore: %s" % ex)
 
 	def _pulse(self):
 		self.pulse_i += self.pulse_d
@@ -242,6 +251,7 @@ class T7Dashboard(T7Screen):
 			"signal": (u"!" if bad else u"OK", C["red"] if bad else C["green"]),
 			"smart": ((u"%02d:00" % peak) if peak is not None else u"--", None),
 			"history": (str(len(eng.snapshots())), None),
+			"services": (u"10", None),
 			"settings": (u":%d" % e2.CFG.port.value if e2.CFG.web.value else u"--", None),
 		}
 		for i, (cid, _g, _c) in enumerate(CARDS):
@@ -267,8 +277,8 @@ class T7Dashboard(T7Screen):
 		self.open_card(CARDS[self.index_of(self.sel_r, self.sel_c)][0])
 
 	def open_card(self, cid):
-		from . import screens
+		from . import screens, services
 		cls = {"repair": screens.T7Repair, "sort": screens.T7Sort, "locks": screens.T7Locks,
 			"clean": screens.T7Clean, "signal": screens.T7Signal, "smart": screens.T7Smart,
-			"history": screens.T7History, "settings": screens.T7Settings}[cid]
+			"history": screens.T7History, "settings": screens.T7Settings, "services": services.T7Services}[cid]
 		self.session.openWithCallback(lambda *a: self.load_metrics(), cls)

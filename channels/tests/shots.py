@@ -107,3 +107,20 @@ sg.back()
 rp = show(S.T7Repair(s)); rp.load(); rp.select_all(); snap(rp, "19_repair")
 cn = show(S.T7Clean(s)); cn.switch_tab(3); enigma.run_timers(); snap(cn, "20_clean_new")
 snap(show(S.T7Sort(s)), "21_sort")
+from THAMER7.ui import services as SV
+os.makedirs(test_core.ROOT + "/media/usb", exist_ok=True)
+eng.vault_backup(u"test")
+for d in range(7):
+    eng.store.data.setdefault("daily", {})[time.strftime("%Y%m%d", time.localtime(time.time() - d * 86400))] = {"0001:0002:0003": 3600 * (1 + d % 3)}
+snap(show(T7Dashboard(s)), "22_dashboard")
+snap(show(SV.T7Services(s)), "23_services")
+mt = show(SV.T7Matches(s)); enigma.run_timers(); snap(mt, "24_matches")
+snap(show(SV.T7Phone(s)), "25_phone")
+eng.store.data["my_order"] = {"picks": [["category", "sports"], ["category", "documentary"], ["category", "kids"], ["country", "IQ"]], "headers": False}
+snap(show(SV.T7Share(s)), "26_share")
+kd = show(SV.T7Kids(s)); kd.on = True; kd.pin = "1234"; kd.fill(); snap(kd, "27_kids")
+v = show(SV.T7Vault(s)); enigma.run_timers(); snap(v, "28_vault")
+pf = show(SV.T7Profiles(s)); eng.profiles.create(u"أبو أحمد"); eng.profiles.create(u"الأطفال"); pf.fill(); snap(pf, "29_profiles")
+r = show(SV.T7Report(s)); enigma.run_timers(); snap(r, "30_report")
+ck = show(SV.T7Check(s)); enigma.run_timers(); snap(ck, "31_check")
+pc = show(SV.T7Picons(s)); enigma.run_timers(); snap(pc, "32_picons")

@@ -819,6 +819,112 @@ class Engine(object):
 	# ---------------- smart ----------------
 	def add_watch(self, keystr, name, seconds):
 		add_watch(self.store, keystr, name, seconds)
+		if seconds >= 10 and keystr:
+			from .extras import add_daily
+			add_daily(self.store, keystr, min(seconds, 6 * 3600))
+
+	# ---------------- 1.9 services ----------------
+	@property
+	def profiles(self):
+		if getattr(self, "_profiles", None) is None:
+			from .profiles import Profiles
+			self._profiles = Profiles(self.data, self.etc, self.store)
+		return self._profiles
+
+	def profile_switch(self, pid):
+		sid = self.backups.snapshot(_("pf_title"))
+		written = self.profiles.switch(pid)
+		self._finish("sync", _("pf_switched", self.profiles._meta()["items"][pid]["name"]), sid)
+		return written
+
+	def vault_backup(self, label=u"", dest=None):
+		from . import vault
+		self.store.save(force=True)
+		path = vault.make(self.etc, self.data, dest, label,
+			{"channels": len(self.db.services) if self.db else 0, "bouquets_n": len(self.user_bouquets())})
+		if path:
+			self.store["last"]["vault"] = time.time()
+			self.store["last"]["vault_stamp"] = self.stamp()
+			self.store.save(force=True)
+		return path
+
+	def vault_restore(self, path):
+		"""Returns (files written, tuner/plugin settings lines to merge before a hard GUI restart)."""
+		from . import vault
+		sid = self.backups.snapshot(_("vt_restore"))
+		written, settings = vault.restore(path, self.etc, self.data)
+		self.store.load()
+		self._finish("sync", _("vt_restored", len(written)), sid)
+		return written, settings
+
+	def vault_due(self, hours=24):
+		"""Auto backup when something changed and the last one is older than `hours`."""
+		last = self.store["last"]
+		return time.time() - last.get("vault", 0) > hours * 3600 and last.get("vault_stamp") != self.stamp()
+
+	def sports_channels(self, limit=120):
+		"""[(ref, name, fta, pos, is_sports)] for sports channels in the user's bouquets (no duplicates)."""
+		out, seen = [], set()
+		for b in self.active_bouquets():
+			if b.filename.startswith("userbouquet.thamer7_now"):
+				continue
+			for e in b.entries:
+				if e.kind != "service" or not e.key or e.key in seen:
+					continue
+				svc = self.db.get(e.key)
+				if not svc:
+					continue
+				t = self.classifier.classify(svc.name, svc.provider, svc.stype, e.key)
+				if t.category == "sports":
+					seen.add(e.key)
+					out.append((make_ref(svc.stype, svc.key), svc.name, svc.fta, svc.pos, True))
+					if len(out) >= limit:
+						return out
+		return out
+
+	def kids_apply(self):
+		"""Build the kids bouquet and write the parental blacklist from the kids settings."""
+		from .extras import kids_cfg, kids_services, blocked_refs, write_blacklist, KIDS_BOUQUET
+		k = kids_cfg(self.store)
+		path = os.path.join(self.etc, KIDS_BOUQUET)
+		if k["on"]:
+			svcs = kids_services(self.db, self.classifier)
+			b = Bouquet(KIDS_BOUQUET, u"الأطفال - THAMER 7" if lang() == "ar" else u"Kids - THAMER 7",
+				[Entry("service", make_ref(svc.stype, svc.key)) for svc in svcs], path)
+			b.save(path)
+			ensure_in_index(self.etc, KIDS_BOUQUET, top=True)
+			refs = blocked_refs(self.active_bouquets(), self.db, self.classifier, k["blocked"])
+			write_blacklist(self.etc, refs, k.get("refs", []))
+			k["refs"] = refs
+			n = len(svcs)
+		else:
+			write_blacklist(self.etc, [], k.get("refs", []))
+			k["refs"] = []
+			n = 0
+		self.store.touch()
+		self.store.save(force=True)
+		self.hooks.reload()
+		self.reload_data(force=True)
+		return n, len(k["refs"])
+
+	def picons_missing(self):
+		out, seen = [], set()
+		for b in self.active_bouquets():
+			for e in b.entries:
+				if e.kind != "service" or not e.key or e.ref in seen:
+					continue
+				seen.add(e.ref)
+				name = self.name_of(e)
+				if not self.picon_for(e, name):
+					out.append((e.ref, name))
+		return out
+
+	def picons_reset(self):
+		self._picons = None
+
+	def weekly_report(self):
+		from .extras import weekly
+		return weekly(self)
 
 	def build_now_bouquet(self, events=None):
 		if not self.settings.get("now_bouquet"):

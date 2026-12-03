@@ -526,6 +526,152 @@ class OutputAndMultiEditTests(unittest.TestCase):
 		self.assertEqual(len(self.svc(self.fav)), n_before - 2)
 
 
+class ServicesTests(unittest.TestCase):
+	"""1.9: backup/restore, profiles, share codes, matches, kids, picons, report, checks, QR."""
+	def setUp(self):
+		self.etc = setup_fs()
+		os.makedirs(ROOT + "/media/usb")
+		with open(self.etc + "/settings", "w") as f:
+			f.write("config.Nims.0.configMode=simple\nconfig.Nims.0.diseqcA=192\nconfig.av.videomode=1080i\n")
+		self.eng = Engine(self.etc, ROOT + "/etc/enigma2/thamer7cm", settings={"output": "inplace"})
+		self.fav = "userbouquet.favourites.tv"
+
+	def test_vault_backup_restore(self):
+		from THAMER7.core import vault
+		p = self.eng.vault_backup(u"test")
+		self.assertTrue(p and p.startswith(ROOT + "/media/usb/thamer7_backup/"))
+		found = vault.find_all()
+		self.assertEqual(len(found), 1)
+		self.assertTrue(found[0]["has_tuner"])
+		self.assertFalse(self.eng.vault_due())
+		orig = open(self.etc + "/" + self.fav).read()
+		os.remove(self.etc + "/" + self.fav)                  # "flash": the bouquet is gone
+		with open(self.etc + "/settings", "w") as f:
+			f.write("config.av.videomode=720p\n")
+		written, settings = self.eng.vault_restore(found[0]["path"])
+		self.assertEqual(open(self.etc + "/" + self.fav).read(), orig)
+		self.assertIn("config.Nims.0.diseqcA=192", settings)
+		self.assertNotIn("config.av.videomode=1080i", settings)
+		vault.merge_settings(self.etc, settings)
+		txt = open(self.etc + "/settings").read()
+		self.assertIn("config.Nims.0.diseqcA=192", txt)
+		self.assertIn("config.av.videomode=720p", txt)
+		for _i in range(8):
+			vault.make(self.etc, self.eng.data, ROOT + "/media/usb")
+		self.assertLessEqual(len(os.listdir(ROOT + "/media/usb/thamer7_backup")), vault.KEEP)
+
+	def test_profiles(self):
+		pf = self.eng.profiles
+		a = pf.create(u"Dad")
+		orig = open(self.etc + "/" + self.fav).read()
+		self.eng.custom_order(self.fav, [("category", "news")])
+		changed = open(self.etc + "/" + self.fav).read()
+		self.assertNotEqual(orig, changed)
+		b = pf.create(u"Kids")
+		self.eng.custom_order(self.fav, [("category", "sports")])
+		self.eng.profile_switch(a)                            # Dad's list comes back (with his news-first order)
+		self.assertEqual(open(self.etc + "/" + self.fav).read(), changed)
+		self.assertEqual(pf.active(), a)
+		self.eng.profile_switch(b)
+		self.assertNotEqual(open(self.etc + "/" + self.fav).read(), changed)
+		self.assertFalse(pf.delete(b))                        # active one cannot be deleted
+		self.assertTrue(pf.delete(a))
+		self.assertEqual([p["id"] for p in pf.items()], [b])
+
+	def test_share_code(self):
+		from THAMER7.core import extras
+		picks = [("category", "sports"), ("category", "documentary"), ("country", "IQ"), ("sat", 70), ("sat", -70)]
+		code = extras.order_code(picks, True)
+		self.assertTrue(code.startswith("T7-"))
+		self.assertLess(len(code), 40)
+		self.assertEqual(extras.parse_order_code(code), (picks, True))
+		self.assertEqual(extras.parse_order_code(code.lower().replace("-", " ")), (picks, True))
+		with self.assertRaises(ValueError):
+			extras.parse_order_code(code[:-2] + ("AA" if not code.endswith("AA") else "BB"))
+		with self.assertRaises(ValueError):
+			extras.parse_order_code("hello")
+
+	def test_matches(self):
+		from THAMER7.core.matches import is_match, build
+		self.assertTrue(is_match(u"الهلال ضد النصر"))
+		self.assertTrue(is_match("Real Madrid vs Barcelona", False))
+		self.assertTrue(is_match(u"Liverpool x Arsenal"))
+		self.assertFalse(is_match(u"ملخص مباراة الهلال والنصر"))
+		self.assertFalse(is_match(u"استوديو تحليلي"))
+		self.assertFalse(is_match(u"Morning news - weather", False))
+		now = time.time()
+		rows = [{"ref": "1:0:1:A:1:1:0:0:0:0:", "channel": "SSC 1", "begin": now - 60, "dur": 6000, "title": u"الهلال ضد النصر", "fta": False},
+			{"ref": "1:0:1:B:1:1:0:0:0:0:", "channel": "KSA Sports", "begin": now - 60, "dur": 6000, "title": u"الهلال ضد النصر", "fta": True},
+			{"ref": "1:0:1:C:1:1:0:0:0:0:", "channel": "beIN 1", "begin": now + 7200, "dur": 6000, "title": "Real Madrid vs Barcelona", "fta": False}]
+		ms = build(rows, now)
+		self.assertEqual(len(ms), 2)
+		self.assertTrue(ms[0]["live"] and ms[0]["free"])
+		self.assertEqual(ms[0]["channels"][0]["channel"], "KSA Sports")   # free channel first
+		self.assertFalse(ms[1]["free"])
+
+	def test_kids(self):
+		from THAMER7.core import extras
+		k = extras.kids_cfg(self.eng.store)
+		k.update(on=True, pin="1234", blocked=["news"])
+		n, locked = self.eng.kids_apply()
+		self.assertTrue(os.path.exists(self.etc + "/" + extras.KIDS_BOUQUET))
+		self.assertIn(extras.KIDS_BOUQUET, open(self.etc + "/bouquets.tv").read())
+		self.assertGreater(locked, 0)
+		bl = open(self.etc + "/blacklist").read().split()
+		self.assertEqual(len(bl), locked)
+		with open(self.etc + "/blacklist", "a") as f:
+			f.write("1:0:1:FFFF:1:1:0:0:0:0:\n")             # the user's own entry must survive
+		k["on"] = False
+		self.eng.kids_apply()
+		self.assertEqual(open(self.etc + "/blacklist").read().split(), ["1:0:1:FFFF:1:1:0:0:0:0:"])
+		self.assertEqual(extras.kids_add_time(self.eng.store, 600), 600)
+		self.assertEqual(extras.kids_used_today(self.eng.store), 600)
+
+	def test_picons_download(self):
+		from THAMER7.core import extras
+		missing = self.eng.picons_missing()
+		self.assertTrue(missing)
+		png = b"\x89PNG\r\n\x1a\nfake"
+		got = []
+
+		def fetcher(url):
+			got.append(url)
+			if "1_0_" in url:
+				return png
+			raise IOError("404")
+		dest = ROOT + "/usr/share/enigma2/picon"
+		done, failed = extras.download_picons(missing[:3], "http://x/{ref}.png", dest, fetcher=fetcher)
+		self.assertEqual((done, failed), (3, 0))
+		self.eng.picons_reset()
+		self.assertEqual(len(self.eng.picons_missing()), len(missing) - 3)
+		self.assertEqual(extras.snp_name(u"MBC 2 HD+"), "mbc2hdplus")
+
+	def test_report_and_checks(self):
+		from THAMER7.core import extras
+		self.eng.add_watch("0001:0002:0003", "Al Iraqiya", 3600)
+		r = self.eng.weekly_report()
+		self.assertEqual(r["hours"], 1.0)
+		self.assertEqual(r["top"][0][0], "Al Iraqiya")
+		self.assertEqual(len(r["per_day"]), 7)
+		res = dict((k, ok) for k, ok, _d in extras.checks(self.eng, os.path.join(os.path.dirname(HERE), "THAMER7"),
+			web_on=False))
+		self.assertTrue(res["chk_files"])
+		self.assertTrue(res["chk_lamedb"])
+		self.assertTrue(res["chk_tuner"])
+		self.assertFalse(res["chk_backup"])
+		with open(ROOT + "/etc/image-version", "w") as f:
+			f.write("distro=openatv\nimageversion=8.1\nimagebuild=001\n")
+		self.assertIn("8.1", extras.image_id())
+		self.assertEqual(extras.image_name(), "openatv 8.1")
+
+	def test_qr(self):
+		from THAMER7.core import qr
+		m = qr.encode("http://192.168.1.50:8787/#pin=123456")
+		self.assertEqual(len(m), 29)
+		data = qr.png(m, 4)
+		self.assertTrue(data.startswith(b"\x89PNG"))
+
+
 class NLTests(unittest.TestCase):
 	def test_parse(self):
 		r, s, u = nlcmd.parse(u"ضع القنوات العراقية أولا ثم الرياضة ثم السعودية")

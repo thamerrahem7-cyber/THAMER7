@@ -2,7 +2,7 @@
 # THAMER 7 Channels - smart channel manager - one line installer
 # wget -q --no-check-certificate https://raw.githubusercontent.com/thamerrahem7-cyber/THAMER7/main/channels-installer.sh -O - | /bin/sh
 
-VERSION="1.8.0"
+VERSION="1.9.0"
 PKG="enigma2-plugin-extensions-thamer7channels"
 IPK="${PKG}_${VERSION}_all.ipk"
 BASE="https://raw.githubusercontent.com/thamerrahem7-cyber/THAMER7/main"

@@ -101,7 +101,7 @@ class Api(object):
 		for i, e in enumerate(b.entries):
 			if e.kind == "other":
 				continue
-			item = {"i": i, "kind": e.kind, "name": eng.name_of(e)}
+			item = {"i": i, "kind": e.kind, "name": eng.name_of(e), "ref": e.ref}
 			if e.kind in ("service", "iptv"):
 				n += 1
 				item["n"] = n
@@ -266,3 +266,89 @@ class Api(object):
 
 	def get_bundle(self, eng, q, d):
 		return 200, "application/zip", eng.bundle()
+
+	# ------------------------------------------------------------ 1.9: remote, matches, backup, share
+	def get_now(self, eng, q, d):
+		from .. import e2
+		return e2.now_playing()
+
+	def post_remote(self, eng, q, d):
+		from .. import e2
+		key = d.get("key", "")
+		if key not in ("ch+", "ch-", "vol+", "vol-", "mute"):
+			return {"ok": False}
+		return {"ok": e2.remote(key)}
+
+	def post_zap(self, eng, q, d):
+		from .. import e2
+		ref = d.get("ref", "")
+		if not ref or ref.count(":") < 9:
+			return {"ok": False}
+		return {"ok": e2.zap(ref)}
+
+	def get_matches(self, eng, q, d):
+		from .. import e2
+		from ..core.matches import build
+		out = []
+		for m in build(e2.match_rows(eng))[:60]:
+			out.append({"title": m["title"], "begin": m["begin"], "dur": m["dur"], "live": m["live"], "free": m["free"],
+				"channels": [{"ref": c["ref"], "name": c["channel"], "fta": c["fta"]} for c in m["channels"][:6]]})
+		return {"items": out}
+
+	def post_timer(self, eng, q, d):
+		from .. import e2
+		err = e2.add_timer(d.get("ref", ""), int(d.get("begin", 0)), int(d.get("end", 0)), d.get("title", u""),
+			bool(d.get("justplay")))
+		return {"ok": err is None, "error": err}
+
+	def get_vault(self, eng, q, d):
+		from ..core import vault
+		return {"media": [os.path.basename(m) for m in vault.media_dirs()],
+			"items": [{"t": b["t"], "media": b["media"], "size": b["size"], "bouquets": b.get("bouquets", 0),
+				"name": os.path.basename(b["path"])} for b in vault.find_all()]}
+
+	def post_vault_backup(self, eng, q, d):
+		p = eng.vault_backup(u"web")
+		return {"ok": bool(p), "name": os.path.basename(p) if p else None}
+
+	def get_vault_file(self, eng, q, d):
+		from ..core import vault
+		name = q.get("name", "")
+		for b in vault.find_all():
+			if os.path.basename(b["path"]) == name:
+				return 200, "application/zip", vault.zip_bytes(b["path"])
+		return 404, "text/plain", b"not found"
+
+	def post_bundle_import(self, eng, q, d):
+		"""d = {data: base64 zip} - a list downloaded from another THAMER 7 receiver."""
+		import base64
+		try:
+			raw = base64.b64decode(d.get("data", ""))
+		except Exception:
+			return {"ok": False, "error": "bad file"}
+		written = eng.apply_bundle(raw)
+		return {"ok": True, "files": len(written)}
+
+	def get_report(self, eng, q, d):
+		r = eng.weekly_report()
+		r["signal"] = [{"sat": sat_name(p, lang()), "status": st} for p, st in r["signal"]]
+		r["lost"] = [sat_name(p, lang()) for p in r["lost"]]
+		return r
+
+	def get_order_code(self, eng, q, d):
+		from ..core import extras
+		mo = eng.store.data.get("my_order") or {}
+		if not mo.get("picks"):
+			return {"code": None}
+		return {"code": extras.order_code([tuple(p) for p in mo["picks"]], mo.get("headers"))}
+
+	def post_order_code(self, eng, q, d):
+		from ..core import extras
+		try:
+			picks, headers = extras.parse_order_code(d.get("code", ""))
+		except ValueError:
+			return {"ok": False, "error": "bad code"}
+		f = d.get("f") or (eng.main_bouquet().filename if eng.main_bouquet() else "")
+		eng.store.data["my_order"] = {"picks": [list(p) for p in picks], "headers": headers}
+		r = eng.custom_order(eng.view_of(f), picks, headers, label=u"web: " + _("sh_title"))
+		return {"ok": True, "front": (r or {}).get("front", 0)}

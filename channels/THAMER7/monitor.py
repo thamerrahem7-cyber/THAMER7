@@ -151,10 +151,54 @@ class Monitor(object):
 				eng.build_now_bouquet(eng.events_from_rows(rows) if rows else [])
 			except Exception as e:
 				print("[THAMER7] now bouquet failed: %s" % e)
+		try:
+			self.kids_tick(now)
+		except Exception as e:
+			print("[THAMER7] kids: %s" % e)
 		if self._in_standby() and e2.CFG.standby_probe.value and not self.probe_queue:
 			if now - eng.store["last"].get("probe", 0) > 6 * 3600:
 				self.start_probe()
 		eng.store.save()
+
+	def kids_tick(self, now):
+		"""Kids mode: count today's viewing minutes and go to standby when the daily time is used up."""
+		from .core import extras
+		eng = e2.engine()
+		k = extras.kids_cfg(eng.store)
+		if not k["on"] or not k["limit"] or not self.cur_ref or self._in_standby():
+			return
+		used = extras.kids_add_time(eng.store, 60)
+		day = time.strftime("%Y%m%d")
+		if used >= k["limit"] * 60 and k.get("stopped") != day:
+			k["stopped"] = day
+			eng.store.save(force=True)
+			eng.hooks.notify(_("kd_time_up"))
+			try:
+				from Screens.Standby import Standby
+				self.session.open(Standby)
+			except Exception as e:
+				print("[THAMER7] standby: %s" % e)
+
+	def services_job(self):
+		"""Daily backup to USB/HDD, image-update check and the weekly report notice."""
+		from .core import extras, vault
+		eng = e2.engine()
+		last = eng.store["last"]
+		if e2.CFG.auto_backup.value and eng.vault_due() and vault.media_dirs():
+			try:
+				eng.vault_backup(u"auto")
+			except Exception as e:
+				print("[THAMER7] auto backup: %s" % e)
+		iid = extras.image_id()
+		if iid and last.get("image_id") != iid:
+			if last.get("image_id"):
+				eng.hooks.notify(_("ck_updated", extras.image_name()))
+			last["image_id"] = iid
+		if time.time() - last.get("report_note", 0) > 7 * 86400 and eng.store.data.get("daily"):
+			if last.get("report_note"):
+				r = eng.weekly_report()
+				eng.hooks.notify(_("wr_ready", r["hours"], r["fixed"], r["new"]))
+			last["report_note"] = time.time()
 
 	def background_job(self):
 		eng = e2.engine()
@@ -182,6 +226,10 @@ class Monitor(object):
 					last["warn_dish"] = time.time()
 					eng.hooks.notify(_("n_dish", sat_name(v["pos"]) + u": " + _("sig_" + v["status"])))
 			eng.season_tick()
+			try:
+				self.services_job()
+			except Exception as e:
+				print("[THAMER7] services job: %s" % e)
 			if e2.CFG.community_url.value and time.time() - last.get("community", 0) > 86400:
 				e2.fetch_community()
 		eng.store.save(force=True)

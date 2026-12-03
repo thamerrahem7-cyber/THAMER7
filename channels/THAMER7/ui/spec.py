@@ -20,12 +20,14 @@ CARDS = [
 	("clean", "sparkle", "teal"),
 	("signal", "dish", "blue"),
 	("smart", "bulb", "pink"),
-	("history", "clock", "green"),
+	("services", "star", "green"),
 	("settings", "gear", "grey"),
 ]
 
 # big / header tiles
-CARD_TILES = [(g, c) for _i, g, c in CARDS] + [("flag", "teal"), ("sort", "teal"), ("globe", "teal"), ("list", "blue")]
+CARD_TILES = [(g, c) for _i, g, c in CARDS] + [("flag", "teal"), ("sort", "teal"), ("globe", "teal"), ("list", "blue"),
+	("shield", "green"), ("ball", "red"), ("child", "pink"), ("users", "violet"), ("share", "teal"), ("image", "blue"),
+	("phone", "violet"), ("report", "gold"), ("check", "green"), ("clock", "green"), ("lock", "gold")]
 
 # list row icons (soft tiles)
 ROW_ICONS = [
@@ -40,6 +42,10 @@ ROW_ICONS = [
 	("list", "blue"), ("globe", "blue"), ("tv", "pink"), ("star", "orange"), ("live", "red"), ("down", "gold"),
 	("moon", "pink"), ("calendar", "pink"), ("live", "red"), ("clock", "teal"), ("clock", "grey"), ("tv", "violet"),
 	("star", "gold"), ("wrench", "violet"), ("sort", "teal"), ("undo", "gold"), ("sync", "blue"), ("list", "violet"),
+	("shield", "green"), ("ball", "red"), ("ball", "green"), ("ball", "gold"), ("child", "pink"), ("users", "violet"),
+	("share", "teal"), ("image", "blue"), ("phone", "violet"), ("report", "gold"), ("qr", "teal"), ("save", "green"),
+	("clock", "green"), ("lock", "gold"), ("check", "grey"), ("warn", "grey"), ("x", "grey"), ("plus", "teal"),
+	("star", "violet"), ("trend", "teal"), ("hd", "gold"),
 ]
 
 CHIP_ICONS = [("tv", "violet"), ("x", "red"), ("warn", "gold"), ("copy", "teal")]

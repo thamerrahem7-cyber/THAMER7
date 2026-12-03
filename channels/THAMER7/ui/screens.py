@@ -1795,7 +1795,7 @@ class T7Settings(T7Screen, ConfigListScreen):
 		web = _("web_info", e2.local_ip(), e2.CFG.port.value, eng.store["pin"]) if e2.CFG.web.value else u""
 		comm = _("comm_status", eng.community.size, eng.community.updated or "-") if eng.community.size else _("comm_none")
 		self["info"].setText(web + u"\n" + comm)
-		self.set_sub(u"v1.8  ·  " + comm)
+		self.set_sub(u"v1.9  ·  " + comm)
 
 	def ok(self):
 		cur = self["config"].getCurrent()

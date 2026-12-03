@@ -44,6 +44,10 @@ class eDVBDB:
 class eEPGCache:
     @staticmethod
     def getInstance(): return eEPGCache()
-    def lookupEvent(s,q): return []
+    def lookupEvent(s,q):
+        import time as _t
+        now=int(_t.time())
+        return [(1, now-600, 7200, u"الهلال ضد النصر"), (2, now+3600, 6300, "Real Madrid vs Barcelona"),
+                (3, now+9000, 3600, u"استوديو تحليلي"), (4, now+90000, 3600, "Late game vs Other")]
 class eServiceReference:
     def __init__(s,r): s.r=r
