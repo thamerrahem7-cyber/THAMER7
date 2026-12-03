@@ -4,7 +4,8 @@
 
 VERSION="9.8"
 IPK="enigma2-plugin-skins-thamer7_${VERSION}_all.ipk"
-URL="https://github.com/thamerrahem7-cyber/THAMER7/releases/download/v${VERSION}/${IPK}"
+URL="https://raw.githubusercontent.com/thamerrahem7-cyber/THAMER7/main/packages/${IPK}"
+URL2="https://github.com/thamerrahem7-cyber/THAMER7/releases/download/v${VERSION}/${IPK}"
 TMP="/tmp/${IPK}"
 
 echo "============================================"
@@ -21,6 +22,9 @@ fi
 echo "> Downloading ..."
 rm -f "$TMP"
 wget -q --no-check-certificate "$URL" -O "$TMP" || curl -s -k -L "$URL" -o "$TMP"
+if [ ! -s "$TMP" ]; then
+	wget -q --no-check-certificate "$URL2" -O "$TMP" || curl -s -k -L "$URL2" -o "$TMP"
+fi
 if [ ! -s "$TMP" ]; then
 	echo "Download failed. Check the internet connection."
 	exit 1
