@@ -2,7 +2,7 @@
 # THAMER 7 skin - one line installer
 # wget -q --no-check-certificate https://raw.githubusercontent.com/thamerrahem7-cyber/THAMER7/main/installer.sh -O - | /bin/sh
 
-VERSION="9.4"
+VERSION="9.8"
 IPK="enigma2-plugin-skins-thamer7_${VERSION}_all.ipk"
 URL="https://github.com/thamerrahem7-cyber/THAMER7/releases/download/v${VERSION}/${IPK}"
 TMP="/tmp/${IPK}"
@@ -28,11 +28,15 @@ fi
 
 echo "> Installing ..."
 opkg install --force-reinstall --force-overwrite "$TMP"
-RES=$?
 rm -f "$TMP"
-if [ $RES -ne 0 ]; then
+# success = THAMER 7 of this version is installed (errors of other packages are ignored)
+INST=$(opkg status enigma2-plugin-skins-thamer7 2>/dev/null | sed -n 's/^Version: //p')
+if [ "$INST" != "$VERSION" ] && [ ! -f /usr/share/enigma2/THAMER7/skin.xml ]; then
 	echo "Installation failed."
 	exit 1
+fi
+if [ "$INST" != "$VERSION" ]; then
+	echo "Note: installed version is $INST"
 fi
 
 echo ""
