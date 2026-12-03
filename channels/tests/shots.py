@@ -15,7 +15,11 @@ NS = test_core.NS
 extra = [(0x500+i, NS, 0x0900, 2, 1, n, p, 12380, 0) for i, (n, p) in enumerate([
  ("Dijlah TV","Dijlah"),("Al Rasheed","Rasheed"),("Al Ekhbariya","KSA"),("Rotana Cinema","Rotana"),("Toyor Al Janah","Toyor"),
  ("Sama Dubai","DMI"),("Al Arabiya","MBC"),("Iqraa","ART"),("Fatafeat","DMI"),("Al Kass 1","Kass"),("Dubai Sports","DMI"),("Nat Geo Abu Dhabi","ADMC")])]
-rows = test_core.OLD + extra
+more = [(0x700+i, 0x01040000, 0x0030+i//3, 0x00AA, 1, n, "ARB", 11000+i*40, 0) for i, n in enumerate(
+ ["Al Arabiya", "Al Hadath", "MBC Masr", "Rotana Khalijia", "Saudi Sport", "Sharjah TV"])]
+more += [(0x800+i, 0x00820000, 0x0050, 0x013E, 1, n, "HB", 11766, 1) for i, n in enumerate(["Rai 1", "France 24 Arabic"])]
+more += [(0x880+i, 0x01A40000, 0x0060, 0x0001, 1, n, "TRK", 11054, 0) for i, n in enumerate(["TRT Arabi", "Kurdistan 24"])]
+rows = test_core.OLD + extra + more
 open(test_core.ROOT + "/etc/enigma2/lamedb","w").write(test_core.make_lamedb(rows))
 fav = ["#NAME Favourites (TV)"] + ["#SERVICE " + test_core.ref_of(r) for r in rows]
 open(test_core.ROOT + "/etc/enigma2/userbouquet.favourites.tv","w").write("\n".join(fav) + "\n")
@@ -30,6 +34,13 @@ for tp, base, slope, lab in (("dca0000:600:2", 12.5, 0.0, "12054 H 27500"), ("dc
     for d in range(30):
         v = base + slope * d + (0.3 if d % 3 == 0 else -0.2)
         st["days"][time.strftime("%Y%m%d", time.localtime(now - (29 - d) * 86400))] = [v, 1, v]
+for tp, pos, base, lab in (("1040000:30:aa", 260, 13.6, "11000 H 27500"), ("1040000:31:aa", 260, 12.9, "11120 H 27500"),
+                           ("820000:50:13e", 130, 8.1, "11766 V 27500")):
+    st = eng.store["signal"].setdefault(tp, {"pos": pos, "days": {}, "recent": [[int(now), base]], "label": lab})
+    for d in range(14):
+        v = base + (0.25 if d % 2 else -0.2)
+        st["days"][time.strftime("%Y%m%d", time.localtime(now - (13 - d) * 86400))] = [v, 1, v]
+eng.store.touch()
 eng.toggle_lock("userbouquet.favourites.tv", eng.bouquet("userbouquet.favourites.tv").entries[0])
 res = eng.sort_preview("userbouquet.favourites.tv", {"preset": "country_cat"})
 eng.apply_sort("userbouquet.favourites.tv", res, None)

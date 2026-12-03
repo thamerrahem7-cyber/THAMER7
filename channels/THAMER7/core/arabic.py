@@ -3,6 +3,22 @@
 import re
 from difflib import SequenceMatcher
 
+try:
+	from functools import lru_cache
+except ImportError:  # python 2
+	def lru_cache(maxsize=None):
+		def deco(fn):
+			cache = {}
+
+			def inner(*a):
+				if a not in cache:
+					if len(cache) > 60000:
+						cache.clear()
+					cache[a] = fn(*a)
+				return cache[a]
+			return inner
+		return deco
+
 TASHKEEL = re.compile(u"[ؐ-ًؚ-ٰٟۖ-ۭـ]")
 LETTERS = {
 	u"أ": u"ا", u"إ": u"ا", u"آ": u"ا", u"ٱ": u"ا", u"ة": u"ه", u"ى": u"ي", u"ئ": u"ي",
@@ -48,11 +64,13 @@ def strip_control(s):
 	return re.sub(u"[\u0080-\u009f­​-‏‪-‮]", u"", _u(s))
 
 
+@lru_cache(maxsize=60000)
 def is_hd(name):
 	n = strip_control(name)
 	return bool(HD_RX.search(" " + n + " ")) or u"اتش دي" in n
 
 
+@lru_cache(maxsize=60000)
 def normalize(name):
 	s = strip_control(name).lower().translate(DIGITS)
 	s = TASHKEEL.sub(u"", s)
@@ -71,6 +89,7 @@ def transliterate(s):
 	return u"".join(TRANSLIT.get(c, c) for c in s)
 
 
+@lru_cache(maxsize=60000)
 def skeleton(name):
 	"""Consonant skeleton that survives Arabic<->Latin spelling differences."""
 	s = transliterate(normalize(name))

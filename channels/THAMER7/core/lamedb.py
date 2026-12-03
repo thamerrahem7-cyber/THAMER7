@@ -9,7 +9,10 @@ HD_TYPES = (0x11, 0x19, 0x1F, 0x20, 0x86)
 SAT_NAMES = {
 	3530: "Nilesat/Eutelsat 7.0W", 3520: "Eutelsat 8.0W", 3592: "Thor 0.8W", 3550: "Eutelsat 5.0W",
 	260: "Arabsat/Badr 26.0E", 255: "Es'hail 25.5E", 130: "Hotbird 13.0E", 192: "Astra 19.2E",
-	235: "Astra 23.5E", 282: "Astra 28.2E", 420: "Turksat 42.0E", 525: "Yahsat 52.5E",
+	235: "Astra 23.5E", 282: "Astra 28.2E", 420: "Turksat 42.0E", 525: "Yahsat 52.5E", 310: "Turksat 31.0E",
+	3560: "Amos 4.0W", 3300: "Hispasat 30.0W", 3450: "Telstar 15.0W",
+	3475: "Eutelsat 12.5W", 570: "NSS 57.0E", 600: "Intelsat 60.0E", 750: "ABS 75.0E", 330: "Eutelsat 33.0E",
+	100: "Eutelsat 10.0E", 48: "Astra 4.8E", 30: "Eutelsat 3.0E", 520: "TurkmenAlem 52.0E", 530: "Express 53.0E",
 	460: "Azerspace 46.0E", 450: "Intelsat 45.0E", 390: "Hellas Sat 39.0E", 360: "Eutelsat 36.0E",
 	305: "Arabsat 30.5E", 200: "Arabsat 20.0E", 160: "Eutelsat 16.0E", 90: "Eutelsat 9.0E",
 	70: "Eutelsat 7.0E", 620: "Intelsat 62.0E", 685: "Intelsat 68.5E",
@@ -17,13 +20,60 @@ SAT_NAMES = {
 SAT_NAMES_AR = {
 	3530: u"نايل سات 7 غرب", 260: u"عرب سات / بدر 26 شرق", 255: u"سهيل سات 25.5 شرق",
 	130: u"هوت بيرد 13 شرق", 192: u"أسترا 19.2 شرق", 420: u"ترك سات 42 شرق", 525: u"ياه سات 52.5 شرق",
-	305: u"عرب سات 30.5 شرق", 200: u"عرب سات 20 شرق", 3520: u"يوتلسات 8 غرب",
+	305: u"عرب سات 30.5 شرق", 200: u"عرب سات 20 شرق", 3520: u"يوتلسات 8 غرب", 310: u"ترك سات 31 شرق",
+	235: u"أسترا 23.5 شرق", 282: u"أسترا 28.2 شرق", 360: u"يوتلسات 36 شرق", 390: u"هيلاس سات 39 شرق",
+	460: u"أزرسبيس 46 شرق", 450: u"إنتلسات 45 شرق", 620: u"إنتلسات 62 شرق", 685: u"إنتلسات 68.5 شرق",
+	160: u"يوتلسات 16 شرق", 90: u"يوتلسات 9 شرق", 70: u"يوتلسات 7 شرق", 3592: u"ثور 0.8 غرب",
+	3550: u"يوتلسات 5 غرب", 330: u"يوتلسات 33 شرق", 100: u"يوتلسات 10 شرق", 570: u"NSS 57 شرق",
 }
+
+
+_XML_NAMES = {}
+
+
+def load_sat_names(candidates=None):
+	"""Satellite names from the receiver's own satellites.xml (position -> name)."""
+	import re as _re
+	from . import paths as _paths
+	if _XML_NAMES:
+		return _XML_NAMES
+	cands = candidates or [_paths.p(x) for x in ("/etc/tuxbox/satellites.xml", "/etc/enigma2/satellites.xml",
+		"/usr/share/tuxbox/satellites.xml", "/var/etc/satellites.xml")]
+	for path in cands:
+		if not os.path.exists(path):
+			continue
+		try:
+			text = _read(path)
+		except Exception:
+			continue
+		for m in _re.finditer(r'<sat\s[^>]*>', text):
+			tag = m.group(0)
+			nm = _re.search(r'name="([^"]*)"', tag)
+			ps = _re.search(r'position="(-?\d+)"', tag)
+			if nm and ps:
+				pos = int(ps.group(1))
+				if pos < 0:
+					pos += 3600
+				_XML_NAMES.setdefault(pos, nm.group(1).replace("&amp;", "&"))
+		if _XML_NAMES:
+			break
+	return _XML_NAMES
+
+
+def orbital(pos):
+	if pos is None:
+		return "?"
+	if pos > 1800:
+		return "%.1fW" % ((3600 - pos) / 10.0)
+	return "%.1fE" % (pos / 10.0)
 
 
 def sat_name(pos, lang="en"):
 	if lang == "ar" and pos in SAT_NAMES_AR:
 		return SAT_NAMES_AR[pos]
+	xml = load_sat_names()        # the receiver's own names come first
+	if pos in xml:
+		return xml[pos]
 	if pos in SAT_NAMES:
 		return SAT_NAMES[pos]
 	if pos is None:

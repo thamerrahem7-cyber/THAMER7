@@ -136,12 +136,17 @@ def render(scr, path):
 						text(d, (x + px, ry + py, sw, sh), it["text"], FS[it["font"]], col(c, "#FFFFFF"), ha, "center", list_font(it["font"]))
 		elif name == "config":
 			ih = int(a("itemHeight") or 58)
+			if a("transparent") != "1" and bg:
+				d.rectangle([x, y, x + w - 1, y + h - 1], fill=bg)
 			for ri, ent in enumerate(obj.list):
 				ry = y + ri * ih
 				if ry + ih > y + h:
 					break
 				if ri == 0:
-					paste(img, a("selectionPixmap"), x, ry)
+					if a("selectionPixmap"):
+						paste(img, a("selectionPixmap"), x, ry)
+					else:
+						d.rectangle([x, ry, x + w, ry + ih - 1], fill=col(a("backgroundColorSelected")))
 				lab, cfg = ent[0], ent[1]
 				v = cfg.value
 				for c in getattr(cfg, "choices", None) or []:

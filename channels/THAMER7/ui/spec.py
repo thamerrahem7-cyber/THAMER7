@@ -29,26 +29,26 @@ CARD_TILES = [(g, c) for _i, g, c in CARDS] + [("flag", "teal"), ("sort", "teal"
 
 # list row icons (soft tiles)
 ROW_ICONS = [
-	("dish", "green"), ("dish", "gold"), ("dish", "red"), ("x", "red"),
+	("dish", "green"), ("dish", "gold"), ("dish", "red"), ("dish", "grey"), ("dish", "teal"), ("x", "red"),
 	("sat", "violet"), ("globe", "teal"), ("fire", "red"), ("sparkle", "pink"), ("list", "blue"), ("trend", "gold"),
 	("star", "green"), ("chat", "orange"), ("flag", "grey"), ("flag", "teal"),
 	("eye_off", "grey"), ("up", "green"), ("down", "gold"),
 	("lock", "gold"), ("unlock", "grey"),
 	("copy", "gold"), ("hd", "teal"), ("plus", "green"), ("trend", "orange"),
 	("check", "green"), ("dish", "blue"), ("warn", "gold"), ("warn", "red"), ("chart", "teal"), ("chart", "red"),
-	("chart", "blue"),
+	("chart", "blue"), ("chart", "green"), ("chart", "gold"), ("chart", "grey"),
 	("moon", "pink"), ("calendar", "pink"), ("live", "red"), ("clock", "teal"), ("clock", "grey"), ("tv", "violet"),
 	("star", "gold"), ("wrench", "violet"), ("sort", "teal"), ("undo", "gold"), ("sync", "blue"),
 ]
 
 CHIP_ICONS = [("tv", "violet"), ("x", "red"), ("warn", "gold"), ("copy", "teal")]
 
-RADIUS = {"panel": 30, "chip": 20, "infobar": 26}
+RADIUS = {"panel": 30, "chip": 20, "infobar": 26, "cfgpanel": 26}
 for _cid, _g, _c in CARDS:
 	RADIUS["card_%s_r" % _c] = 30
 	RADIUS["card_%s_l" % _c] = 30
 
-GLASS = [("panel", (1760, 170), None, "tr"), ("chip", CHIP, None, "tr"), ("infobar", (1760, 104), None, "tr")]
+GLASS = [("panel", (1760, 170), None, "tr"), ("chip", CHIP, None, "tr"), ("infobar", (1760, 104), None, "tr"), ("cfgpanel", (1760, 650), None, "tr")]
 for _cid, _g, _c in CARDS:
 	GLASS.append(("card_%s_r" % _c, (CW, CH), _c, "tr"))
 	GLASS.append(("card_%s_l" % _c, (CW, CH), _c, "tl"))

@@ -13,7 +13,7 @@ from .core.classifier import COUNTRIES
 
 config.plugins.thamer7cm = ConfigSubsection()
 _c = config.plugins.thamer7cm
-_c.language = ConfigSelection(default="auto", choices=[("auto", "Auto"), ("ar", u"العربية"), ("en", "English")])
+_c.language = ConfigSelection(default="ar", choices=[("auto", "Auto"), ("ar", u"العربية"), ("en", "English")])
 _c.auto_fix = ConfigYesNo(default=True)
 _c.check_every = ConfigSelection(default="60", choices=[("30", "30 min"), ("60", "1 h"), ("180", "3 h"),
 	("360", "6 h"), ("720", "12 h")])

@@ -30,6 +30,7 @@ class Store(object):
 		self.path = path
 		self.data = {}
 		self.dirty = False
+		self.rev = 0
 		self._last_save = 0
 		self.load()
 
@@ -59,10 +60,11 @@ class Store(object):
 
 	def __setitem__(self, k, v):
 		self.data[k] = v
-		self.dirty = True
+		self.touch()
 
 	def touch(self):
 		self.dirty = True
+		self.rev += 1
 
 	def save(self, force=False):
 		if not (self.dirty or force):
@@ -103,7 +105,7 @@ class Store(object):
 			if old in d[section] and new not in d[section]:
 				d[section][new] = d[section].pop(old)
 		d["fails"].pop(old, None)
-		self.dirty = True
+		self.touch()
 
 	# ---------- locks ----------
 	def locks_for(self, bouquet_file):
@@ -116,4 +118,4 @@ class Store(object):
 		else:
 			cur.discard(keystr)
 		self.data["locks"][bouquet_file] = sorted(cur)
-		self.dirty = True
+		self.touch()

@@ -195,13 +195,18 @@ def glyph(name, px):
 		g.poly(star_pts(76, 24, 15, 4.5, 4, -90))
 		g.poly(star_pts(80, 74, 9, 3, 4, -90))
 	elif name == "dish":
-		g.d.pieslice([10 * g.k, 22 * g.k, 74 * g.k, 86 * g.k], 135, 315, fill=255)
-		L([(42, 54), (68, 28)], 6)
-		g.circle(70, 26, 7)
-		L([(36, 70), (30, 88)], 7)
-		L([(20, 90), (50, 90)], 7)
-		g.arc(70, 26, 16, 290, 350, 5)
-		g.arc(70, 26, 26, 290, 350, 5)
+		# bowl: lower-left half disc, opening towards the sky (up-right)
+		g.d.pieslice([8 * g.k, 28 * g.k, 72 * g.k, 92 * g.k], 45, 225, fill=255)
+		# hollow it slightly so it reads as a concave dish
+		g.d.pieslice([17 * g.k, 37 * g.k, 63 * g.k, 83 * g.k], 45, 225, fill=0)
+		g.d.pieslice([20 * g.k, 40 * g.k, 60 * g.k, 80 * g.k], 45, 225, fill=255)
+		L([(17.4, 37.4), (62.6, 82.6)], 6)            # rim
+		L([(40, 60), (63, 37)], 6)                     # feed arm
+		g.circle(66, 34, 7)                            # LNB
+		L([(28, 76), (24, 90)], 7)                     # stand
+		L([(14, 92), (40, 92)], 7)                     # base
+		g.arc(66, 34, 15, 275, 355, 5)                 # signal
+		g.arc(66, 34, 25, 280, 350, 5)
 	elif name == "bulb":
 		g.circle(50, 40, 25)
 		g.rrect(38, 58, 62, 76, 5)

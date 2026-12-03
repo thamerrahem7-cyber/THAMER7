@@ -12,7 +12,7 @@ from .health import (health_report, dead_channels, duplicates, hd_upgrades, new_
 	unstable_channels)
 from .lamedb import LameDB, key_str, parse_ref, make_ref, sat_name
 from .remap import find_orphans, build_plan, apply_plan, remember_names, epg_files, AUTO_CONFIDENCE
-from .signal import analyze, record as record_signal
+from .signal import analyze, record as record_signal, by_satellite
 from .smart import add_watch, now_for_you, active_season, pick_events, top_watched, peak_hour
 from .sorter import sort_bouquet, reorder_to, PRESETS
 from .store import Store
@@ -63,17 +63,43 @@ class Engine(object):
 		self.reload_data()
 
 	# ---------------- data ----------------
-	def reload_data(self):
+	def _signature(self):
+		sig = []
+		try:
+			names = sorted(os.listdir(self.etc))
+		except OSError:
+			names = []
+		for fn in names:
+			if fn in ("lamedb", "lamedb5", "bouquets.tv", "bouquets.radio") or fn.startswith("userbouquet."):
+				try:
+					st = os.stat(os.path.join(self.etc, fn))
+					sig.append((fn, getattr(st, "st_mtime_ns", int(st.st_mtime * 1e9)), st.st_size))
+				except OSError:
+					pass
+		return tuple(sig)
+
+	def reload_data(self, force=False):
+		"""Re-read lamedb and bouquets, but only when one of the files changed."""
+		sig = self._signature()
+		if not force and self.db is not None and sig == getattr(self, "_sig", None):
+			return False
+		self._sig = sig
 		self.db = LameDB.load(self.etc)
 		self.tv = load_all(self.etc, "tv")
 		self.radio = load_all(self.etc, "radio")
 		self.classifier = Classifier(self.community, self.store["langs"], self.store["overrides"])
+		self._health = None
 		if self.db.services:
 			remember_names(self.store, self.db)
+		return True
+
+	def stamp(self):
+		return (getattr(self, "_sig", None), self.store.rev)
 
 	def set_community(self, cdb):
 		self.community = cdb
 		self.classifier = Classifier(self.community, self.store["langs"], self.store["overrides"])
+		self._health = None
 
 	@property
 	def all_bouquets(self):
@@ -113,11 +139,17 @@ class Engine(object):
 		self.store.save(force=True)
 		self.backups.log(action, summary, sid, details)
 		self.hooks.reload()
-		self.reload_data()
+		self.reload_data(force=True)
 
 	# ---------------- health ----------------
 	def health(self):
-		return health_report(self.all_bouquets, self.db, self.store)
+		st = self.stamp()
+		cached = getattr(self, "_health", None)
+		if cached and cached[0] == st:
+			return cached[1]
+		h = health_report(self.all_bouquets, self.db, self.store)
+		self._health = (st, h)
+		return h
 
 	# ---------------- repair ----------------
 	def repair_plan(self):
@@ -287,11 +319,33 @@ class Engine(object):
 		return True
 
 	# ---------------- signal ----------------
-	def record_signal(self, tp_key, pos, snr_db, label=""):
-		record_signal(self.store, tp_key, pos, snr_db, label=label)
+	def record_signal(self, tp_key, pos, snr_db, label="", force=False):
+		record_signal(self.store, tp_key, pos, snr_db, label=label, force=force)
 
 	def signal_report(self):
 		return analyze(self.store)
+
+	def satellites(self):
+		return by_satellite(self.store, self.db)
+
+	def probe_targets(self, positions=None):
+		"""One free-to-air TV channel per satellite (on its busiest transponder) to measure the signal."""
+		best = {}
+		count = {}
+		for svc in self.db.services.values():
+			if svc.pos is None or svc.is_radio:
+				continue
+			count[svc.tp_key] = count.get(svc.tp_key, 0) + 1
+		for svc in self.db.services.values():
+			p = svc.pos
+			if p is None or svc.is_radio or not svc.fta or (positions and p not in positions):
+				continue
+			if not svc.name.strip() or svc.name.strip() == ".":
+				continue
+			cur = best.get(p)
+			if cur is None or count[svc.tp_key] > count[cur.tp_key]:
+				best[p] = svc
+		return [(p, make_ref(svc.stype, svc.key), svc.name) for p, svc in sorted(best.items())]
 
 	# ---------------- smart ----------------
 	def add_watch(self, keystr, name, seconds):
@@ -334,7 +388,7 @@ class Engine(object):
 			b.save(path)
 			ensure_in_index(self.etc, NOW_FILE, top=True)
 			self.hooks.reload()
-			self.reload_data()
+			self.reload_data(force=True)
 		return n + len(used)
 
 	def season_tick(self, now=None):

@@ -14,3 +14,5 @@ def _show(s): s.visible=True
 GUI.hide=_hide; GUI.show=_show
 def _setpix(s, p): s.pix = p
 Inst.setPixmap = _setpix
+def _sse(s, v): s.selection_enabled = v
+Inst.setSelectionEnable = _sse

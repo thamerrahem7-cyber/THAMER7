@@ -43,30 +43,152 @@ def set_pixmap(widget, name):
 		pass
 
 
+class RowSpec(object):
+	"""What a row shows; it is turned into drawing entries when it is on screen."""
+	__slots__ = ("args", "kw")
+
+	def __init__(self, args, kw):
+		self.args, self.kw = args, kw
+
+	@property
+	def data(self):
+		return self.args[0] if self.args else None
+
+	@property
+	def selectable(self):
+		return not self.kw.get("header")
+
+
 class T7List(MenuList):
-	def __init__(self, entries=None, row_h=ROW_H):
-		MenuList.__init__(self, entries or [], False, eListboxPythonMultiContent)
+	"""Paged list that draws its own highlighted row and scrollbar.
+
+	The listbox's own selection is switched off, so no skin can paint its colour over the rows,
+	and the keys are handled by the screen, so the cursor moves the same way on every image."""
+
+	def __init__(self, per_page=7, row_h=ROW_H):
+		MenuList.__init__(self, [], False, eListboxPythonMultiContent)
 		register_fonts()
 		self.l.setFont(0, gFont(font_name("bold"), s(31)))
 		self.l.setFont(1, gFont(font_name("regular"), s(23)))
 		self.l.setFont(2, gFont(font_name("bold"), s(25)))
 		self.l.setFont(3, gFont(font_name("display"), s(29)))
 		self.l.setItemHeight(s(row_h))
+		self.specs = []
+		self.cur = 0
+		self.per_page = per_page
+		self.start = 0
+		self.on_page = []      # callbacks(start, total, per_page)
+		self.on_move = []      # callbacks(old_page_start, new_page_start)
+
+	def postWidgetCreate(self, instance):
+		MenuList.postWidgetCreate(self, instance)
+		try:
+			instance.setSelectionEnable(0)
+		except Exception:
+			pass
+
+	# ---- content
+	def set_specs(self, specs, index=None):
+		self.specs = list(specs)
+		if index is None:
+			index = self.cur
+		self.cur = self._fix(max(0, min(index, len(self.specs) - 1)), 1)
+		self._render(force=True)
+
+	def _fix(self, i, direction):
+		n = len(self.specs)
+		if n == 0:
+			return 0
+		for _k in range(n):
+			if self.specs[i].selectable:
+				return i
+			i = (i + direction) % n
+		return i
+
+	def _build(self, i):
+		sp = self.specs[i]
+		return _build_row(sel=(i == self.cur), *sp.args, **sp.kw)
+
+	def _render(self, force=False):
+		pp = self.per_page
+		start = (self.cur // pp) * pp if self.specs else 0
+		if not force and start == self.start and len(self.list) == min(pp, len(self.specs) - start):
+			return False
+		old = self.start
+		self.start = start
+		self.list = [self._build(i) for i in range(start, min(start + pp, len(self.specs)))]
+		self.l.setList(self.list)
+		for cb in self.on_page:
+			cb(start, len(self.specs), pp)
+		if old != start:
+			for cb in self.on_move:
+				cb(old, start)
+		return True
+
+	def _refresh(self, i):
+		j = i - self.start
+		if 0 <= j < len(self.list):
+			self.list[j] = self._build(i)
+			try:
+				self.l.invalidateEntry(j)
+			except Exception:
+				self.l.setList(self.list)
+
+	def update_row(self, i, spec):
+		if 0 <= i < len(self.specs):
+			self.specs[i] = spec
+			self._refresh(i)
+
+	# ---- movement
+	def _go(self, new):
+		old = self.cur
+		self.cur = new
+		if not self._render():
+			self._refresh(old)
+			self._refresh(new)
+
+	def move(self, step):
+		n = len(self.specs)
+		if n == 0:
+			return
+		d = 1 if step > 0 else -1
+		self._go(self._fix((self.cur + step) % n, d))
+
+	def page(self, d):
+		n = len(self.specs)
+		if n == 0:
+			return
+		new = max(0, min(n - 1, self.cur + d * self.per_page))
+		self._go(self._fix(new, 1 if d > 0 else -1))
+
+	# ---- MenuList compatible API used by the screens
+	def getSelectionIndex(self):
+		return self.cur
+
+	def moveToIndex(self, i):
+		if self.specs:
+			self._go(self._fix(max(0, min(i, len(self.specs) - 1)), 1))
+
+	def getCurrent(self):
+		return self._build(self.cur) if self.specs else None
 
 	def current_data(self):
-		cur = self.getCurrent()
-		return cur[0] if cur else None
+		return self.specs[self.cur].data if self.specs else None
 
 
 def _png(pos, size, name):
 	return MultiContentEntryPixmapAlphaBlend(pos=pos, size=size, png=pix(name))
 
 
-def row(data, title, sub=u"", badge=u"", badge_color=None, stripe=None, check=None, rtl=True,
-		w=LIST_W, h=ROW_H, spark=None, spark_color=None, header=False, icon=None):
+def row(*args, **kw):
 	"""Glass row: rounded card, icon tile, title/subtitle, optional checkbox, badge pill and sparkline.
 
-	icon: (glyph, colour) - see spec.ROW_ICONS. The selection glow comes from the list's selectionPixmap."""
+	Arguments: data, title, sub, badge, badge_color, stripe, check, rtl, ... icon=(glyph, colour), header=True."""
+	return RowSpec(args, kw)
+
+
+def _build_row(data, title, sub=u"", badge=u"", badge_color=None, stripe=None, check=None, rtl=True,
+		w=LIST_W, h=ROW_H, spark=None, spark_color=None, header=False, icon=None, sel=False):
 	W, H = s(w), s(h)
 
 	def mx(x, ww):
@@ -77,9 +199,9 @@ def row(data, title, sub=u"", badge=u"", badge_color=None, stripe=None, check=No
 		bw, bh = max(4, s(6)), s(30)
 		out.append(_png((mx(s(10), bw), (H - bh) // 2 + s(6)), (bw, bh), "hdr_bar"))
 		out.append(MultiContentEntryText(pos=(mx(s(30), W - s(40)), s(6)), size=(W - s(40), H - s(6)), font=3,
-			flags=align | RT_VALIGN_CENTER, text=title, color=C["teal"], color_sel=0xFFFFFF))
+			flags=align | RT_VALIGN_CENTER, text=title, color=C["teal"], color_sel=C["teal"]))
 		return out
-	out.append(_png((0, 0), (W, H), "row"))
+	out.append(_png((0, 0), (W, H), "row_sel" if sel else "row"))
 	x = s(22)
 	if check is not None:
 		cs = s(40)
@@ -104,20 +226,24 @@ def row(data, title, sub=u"", badge=u"", badge_color=None, stripe=None, check=No
 	sw = s(14 * 9) if spark else 0
 	tw = W - x - bw - sw - s(60)
 	if sub:
+		tc = 0xFFFFFF if sel else C["text"]
+		sc = 0xD8DCF0 if sel else C["muted"]
 		out.append(MultiContentEntryText(pos=(mx(x, tw), s(15)), size=(tw, s(42)), font=0,
-			flags=align | RT_VALIGN_CENTER, text=title, color=C["text"], color_sel=0xFFFFFF))
+			flags=align | RT_VALIGN_CENTER, text=title, color=tc, color_sel=tc))
 		out.append(MultiContentEntryText(pos=(mx(x, tw), s(55)), size=(tw, s(32)), font=1,
-			flags=align | RT_VALIGN_CENTER, text=sub, color=C["muted"], color_sel=0xD8DCF0))
+			flags=align | RT_VALIGN_CENTER, text=sub, color=sc, color_sel=sc))
 	else:
+		tc = 0xFFFFFF if sel else C["text"]
 		out.append(MultiContentEntryText(pos=(mx(x, tw), s(6)), size=(tw, H - s(12)), font=0,
-			flags=align | RT_VALIGN_CENTER, text=title, color=C["text"], color_sel=0xFFFFFF))
+			flags=align | RT_VALIGN_CENTER, text=title, color=tc, color_sel=tc))
 	if badge:
 		bc = badge_color if badge_color is not None else C["teal"]
 		bh = s(spec.BADGE[1])
 		bx = mx(W - bw - s(26), bw)
 		out.append(_png((bx, (H - bh) // 2), (bw, bh), "badge_" + color_name(bc, "teal")))
+		bt = 0xFFFFFF if sel else bc
 		out.append(MultiContentEntryText(pos=(bx, (H - bh) // 2), size=(bw, bh), font=2,
-			flags=RT_HALIGN_CENTER | RT_VALIGN_CENTER, text=badge, color=bc, color_sel=0xFFFFFF))
+			flags=RT_HALIGN_CENTER | RT_VALIGN_CENTER, text=badge, color=bt, color_sel=bt))
 	if spark:
 		vals = [v for v in spark if v is not None]
 		lo, hi = (min(vals), max(vals)) if vals else (0, 1)
@@ -129,8 +255,9 @@ def row(data, title, sub=u"", badge=u"", badge_color=None, stripe=None, check=No
 				continue
 			hh = s(8) + int((v - lo) / rng * s(44))
 			xx = bx0 + i * s(9)
+			bcol = 0xFFFFFF if sel else scol
 			out.append(MultiContentEntryText(pos=(mx(xx, s(6)), H - s(24) - hh), size=(s(6), hh), font=1, text=u"",
-				backcolor=scol, backcolor_sel=0xFFFFFF))
+				backcolor=bcol, backcolor_sel=bcol))
 	return out
 
 
@@ -222,7 +349,7 @@ class T7Screen(Screen):
 		t.start(ms, False)
 		return t
 
-	def keys(self, red=u"", green=u"", yellow=u"", blue=u""):
+	def set_keys(self, red=u"", green=u"", yellow=u"", blue=u""):
 		for k, v in (("red", red), ("green", green), ("yellow", yellow), ("blue", blue)):
 			self["key_" + k].setText(v)
 		self._sync_pills()
@@ -243,7 +370,9 @@ class T7Screen(Screen):
 
 
 LIST_BODY = u"""
-	<widget name="list" position="80,%(y)d" size="1760,%(h)d" backgroundColor="{bg}" foregroundColor="{text}" foregroundColorSelected="#00FFFFFF" selectionPixmap="{img:row_sel}" scrollbarMode="showOnDemand" scrollbarWidth="5" transparent="1" enableWrapAround="1" zPosition="2" />
+	<widget name="list" position="80,%(y)d" size="1760,%(h)d" backgroundColor="{bg}" foregroundColor="{text}" scrollbarMode="showNever" selectionDisabled="1" transparent="1" zPosition="2" />
+	<widget name="sb_track" position="%(sbx)d,%(y)d" size="5,%(h)d" backgroundColor="{line}" zPosition="2" />
+	<widget name="sb_thumb" position="%(sbx)d,%(y)d" size="5,80" backgroundColor="{teal}" zPosition="3" />
 	<widget name="info" position="80,925" size="1760,44" font="Regular;25" foregroundColor="{muted}" backgroundColor="{bg}" transparent="1" halign="%(al)s" valign="center" zPosition="3" />
 """
 
@@ -253,8 +382,12 @@ class T7ListScreen(T7Screen):
 
 	def __init__(self, session, title, subtitle=u""):
 		T7Screen.__init__(self, session, title, subtitle)
-		self["list"] = T7List()
+		self["list"] = T7List(per_page=6 if self.TABS else 7)
 		self["info"] = Label(u"")
+		self["sb_track"] = Label(u"")
+		self["sb_thumb"] = Label(u"")
+		self["list"].on_page.append(self._scrollbar)
+		self["list"].on_move.append(self._page_slide)
 		self.tab = 0
 		for i in range(len(self.TABS)):
 			self["tab%d" % i] = Label(self.TABS[i])
@@ -280,11 +413,46 @@ class T7ListScreen(T7Screen):
 					% (i, 80 + vi * tw, tw))
 			tabs = u"\n".join(parts)
 			y, h = 284, 630
-		return tabs + LIST_BODY % {"y": y, "h": h, "al": al}
+		self._list_box = (y, h)
+		sbx = 66 if self.rtl else 1849
+		return tabs + LIST_BODY % {"y": y, "h": h, "al": al, "sbx": sbx}
 
 	def layout_finished(self):
 		if self.TABS:
 			self._paint_tabs()
+		lst = self["list"]
+		self._scrollbar(lst.start, len(lst.specs), lst.per_page)
+
+	def _scrollbar(self, start, total, per_page):
+		track, thumb = self["sb_track"], self["sb_thumb"]
+		if total <= per_page:
+			track.hide()
+			thumb.hide()
+			return
+		track.show()
+		thumb.show()
+		inst = thumb.instance
+		if inst is None:
+			return
+		y, h = self._list_box
+		th = max(s(40), int(s(h) * per_page / float(total)))
+		pages = max(1, (total + per_page - 1) // per_page - 1)
+		ty = s(y) + int((s(h) - th) * (start // per_page) / float(pages))
+		try:
+			from enigma import eSize
+			inst.resize(eSize(s(5), th))
+		except Exception:
+			pass
+		x = inst.position().x()
+		self.anim.move(inst, x, inst.position().y(), x, ty, dur=220, jid="thumb")
+
+	def _page_slide(self, old, new):
+		inst = self["list"].instance
+		if inst is None:
+			return
+		p = inst.position()
+		d = s(40) if new > old else -s(40)
+		self.anim.move(inst, p.x(), p.y() + d, p.x(), p.y(), dur=240, jid="pageslide")
 
 	def _tab_x(self, i):
 		n = len(self.TABS)
@@ -319,18 +487,22 @@ class T7ListScreen(T7Screen):
 	def fill(self):
 		pass
 
-	def set_rows(self, rows, empty_text=None):
+	def set_rows(self, rows, empty_text=None, index=0):
 		if not rows and empty_text:
 			rows = [row(None, empty_text, rtl=self.rtl, stripe=C["green"], icon=("check", "green"))]
-		self["list"].setList(rows)
+		self["list"].set_specs(rows, index)
 
 	def standard_actions(self, extra=None, tabs=False):
 		acts = {"cancel": self.close, "red": self.close}
 		acts.update(extra or {})
 		self["actions"] = ActionMap(["OkCancelActions", "ColorActions", "MenuActions"], acts, -1)
+		lst = self["list"]
+		nav = {"up": lambda: lst.move(-1), "down": lambda: lst.move(1),
+			"nextBouquet": lambda: lst.page(-1), "prevBouquet": lambda: lst.page(1)}
 		if tabs:
-			self["tabactions"] = ActionMap(["DirectionActions", "ChannelSelectBaseActions"], {
-				"left": lambda: self.switch_tab(1 if self.rtl else -1),
-				"right": lambda: self.switch_tab(-1 if self.rtl else 1),
-				"nextBouquet": lambda: self.switch_tab(1),
-				"prevBouquet": lambda: self.switch_tab(-1)}, -1)
+			nav["left"] = lambda: self.switch_tab(1 if self.rtl else -1)
+			nav["right"] = lambda: self.switch_tab(-1 if self.rtl else 1)
+		else:
+			nav["left"] = lambda: lst.page(-1)
+			nav["right"] = lambda: lst.page(1)
+		self["navactions"] = ActionMap(["DirectionActions", "ChannelSelectBaseActions"], nav, -1)

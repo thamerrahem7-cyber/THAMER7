@@ -29,7 +29,7 @@ def _connect(timer, fn):
 
 
 class Animator(object):
-	INTERVAL = 20
+	INTERVAL = 30
 
 	def __init__(self, enabled=True):
 		self.enabled = enabled
@@ -52,7 +52,8 @@ class Animator(object):
 			if done:
 				done()
 			return
-		apply_fn(v0)
+		if delay <= 0:
+			apply_fn(v0)    # a delayed job takes its first position when it starts, not before
 		self._add({"id": jid, "t0": self.clock() + delay / 1000.0, "dur": dur / 1000.0, "v0": v0, "v1": v1,
 			"fn": apply_fn, "ease": ease, "done": done})
 

@@ -42,8 +42,8 @@ BODY = u"""
 CHIP = u"""
 	<ePixmap pixmap="{img:chip}" position="%(x)d,298" size="250,64" alphatest="blend" zPosition="2" />
 	<ePixmap pixmap="{img:tc_%(icon)s}" position="%(ix)d,310" size="40,40" alphatest="blend" zPosition="3" />
-	<widget name="chip%(i)d_v" position="%(vx)d,302" size="80,56" font="Display;34" foregroundColor="{text}" backgroundColor="{panel}" transparent="1" halign="%(al)s" valign="center" zPosition="3" />
-	<widget name="chip%(i)d_l" position="%(lx)d,302" size="106,56" font="Regular;21" foregroundColor="{muted}" backgroundColor="{panel}" transparent="1" halign="%(al)s" valign="center" zPosition="3" />
+	<widget name="chip%(i)d_v" position="%(tx)d,299" size="170,34" font="Display;30" foregroundColor="{text}" backgroundColor="{panel}" transparent="1" halign="%(al)s" valign="center" zPosition="3" />
+	<widget name="chip%(i)d_l" position="%(tx)d,331" size="170,26" font="Regular;19" foregroundColor="{muted}" backgroundColor="{panel}" transparent="1" halign="%(al)s" valign="center" zPosition="3" />
 """
 
 CARD = u"""
@@ -86,7 +86,7 @@ class T7Dashboard(T7Screen):
 			"red": lambda: self.open_card("repair"), "green": lambda: self.open_card("sort"),
 			"yellow": lambda: self.open_card("clean"), "blue": lambda: self.open_card("smart"),
 		}, -1)
-		self.keys(_("c_repair"), _("c_sort"), _("c_clean"), _("c_smart"))
+		self.set_keys(_("c_repair"), _("c_sort"), _("c_clean"), _("c_smart"))
 
 	# ---------- layout ----------
 	def card_xy(self, r, c):
@@ -125,27 +125,36 @@ class T7Dashboard(T7Screen):
 			# chips run from the ring side towards the clock
 			x = (1390 - i * 270) if self.rtl else (280 + i * 270)
 			if self.rtl:
-				ix, vx, lx = x + 250 - 14 - 40, x + 250 - 64 - 80, x + 12
+				ix, tx = x + 250 - 14 - 40, x + 250 - 66 - 170
 			else:
-				ix, vx, lx = x + 14, x + 64, x + 132
-			chips.append(CHIP % {"i": i, "x": x, "ix": ix, "vx": vx, "lx": lx, "icon": icons[i], "al": al})
+				ix, tx = x + 14, x + 66
+			chips.append(CHIP % {"i": i, "x": x, "ix": ix, "tx": tx, "icon": icons[i], "al": al})
 		return BODY % {"cards": u"\n".join(cards), "chips": u"\n".join(chips), "al": al,
 			"rx": 1666 if self.rtl else 104, "hx": 560 if self.rtl else 280,
 			"cx": 100 if self.rtl else 1560, "selw": CW + 2 * PAD, "selh": CH + 2 * PAD}
 
 	def layout_finished(self):
+		sel_idx = self.index_of(self.sel_r, self.sel_c)
+		rise = s(70)
 		for i in range(len(CARDS)):
 			for part in ("bg", "icon", "num", "title", "sub"):
 				inst = self["c%d_%s" % (i, part)].instance
 				if inst is None or not self.anim.enabled:
 					continue
 				p = inst.position()
-				inst.move(ePoint(p.x(), p.y() + s(110)))
-				self.anim.move(inst, p.x(), p.y() + s(110), p.x(), p.y(), dur=620, delay=70 + i * 60,
-					ease=ease_out_back if part == "icon" else ease_out_cubic)
+				inst.move(ePoint(p.x(), p.y() + rise))
+				self.anim.move(inst, p.x(), p.y() + rise, p.x(), p.y(), dur=420, delay=40 + i * 35,
+					ease=ease_out_cubic)
 		self.place_selector(animate=False)
+		inst = self["sel"].instance
+		if inst is not None and self.anim.enabled:
+			# the glow frame travels up together with the card it surrounds
+			p = inst.position()
+			inst.move(ePoint(p.x(), p.y() + rise))
+			self.anim.move(inst, p.x(), p.y() + rise, p.x(), p.y(), dur=420, delay=40 + sel_idx * 35,
+				ease=ease_out_cubic, jid="sel")
 		if self.anim.enabled:
-			self.every(self._pulse, 120)
+			self.every(self._pulse, 160)
 		self.later(self.load_metrics, 90)
 
 	def _pulse(self):
@@ -166,7 +175,8 @@ class T7Dashboard(T7Screen):
 		inst = self["c%d_icon" % idx].instance
 		if inst is not None:
 			tx, ty = self.tile_xy(idx)
-			self.anim.move(inst, s(tx), s(ty), s(tx), s(ty) - s(12), dur=420, delay=120, ease=ease_out_back,
+			delay = 120 if self.lifted is not None else 700
+			self.anim.move(inst, s(tx), s(ty), s(tx), s(ty) - s(12), dur=420, delay=delay, ease=ease_out_back,
 				jid="lift%d" % idx)
 		self.lifted = idx
 
@@ -199,6 +209,10 @@ class T7Dashboard(T7Screen):
 		eng = e2.engine()
 		try:
 			eng.reload_data()
+			stamp = eng.stamp()
+			if stamp == getattr(self, "_stamp", None):
+				return
+			self._stamp = stamp
 			h = eng.health()
 		except Exception as e:
 			self["health_title"].setText(_("error", e))

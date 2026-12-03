@@ -22,6 +22,15 @@ class FakeNav(object):
 	def __init__(self):
 		self.event = []
 		self.ref = None
+		self.played = []
+
+	def playService(self, ref):
+		r = getattr(ref, "r", ref)
+		self.played.append(r)
+		self.ref = r if isinstance(r, str) else self.ref
+
+	def getCurrentlyPlayingServiceOrGroup(self):
+		return self.ref
 
 	def getCurrentlyPlayingServiceReference(self):
 		r = self.ref
@@ -154,7 +163,7 @@ class UITests(unittest.TestCase):
 		self.assertIn("T7Preview", self.session.opened)
 		s.type_command()
 		enigma.run_timers()
-		s["list"].moveToIndex(len(s.items) - 1)
+		s["list"].moveToIndex(len(s.meta) - 1)
 		s.choose()
 		self.assertIn("T7CountryOrder", self.session.opened)
 
@@ -274,6 +283,84 @@ class UITests(unittest.TestCase):
 		self.assertEqual(plugin.menu("mainmenu")[0][0], "THAMER 7 Channels")
 
 
+class ListNavTests(unittest.TestCase):
+	def test_cursor_moves_skips_headers_and_pages(self):
+		from THAMER7.ui.screens import T7Smart
+		from THAMER7.ui.base import row
+		sm = show(T7Smart(FakeSession()))
+		lst = sm["list"]
+		specs = [row(None, "H1", header=True)] + [row(i, "r%d" % i) for i in range(10)] + [row(None, "H2", header=True), row(99, "last")]
+		lst.set_specs(specs, 0)
+		self.assertEqual(lst.cur, 1)                 # header skipped
+		self.assertEqual(lst.current_data(), 0)
+		lst.move(-1)
+		self.assertEqual(lst.current_data(), 99)     # wraps to the end, skipping H2? no: last row
+		lst.move(1)
+		self.assertEqual(lst.current_data(), 0)      # wraps back, skipping H1
+		for _i in range(7):
+			lst.move(1)
+		self.assertEqual(lst.start, 7)               # second page
+		self.assertTrue(any(isinstance(e, dict) and str(e.get("png", "")).endswith("row_sel.png")
+			for e in lst.list[lst.cur - lst.start][1:]))
+		lst.page(1)
+		self.assertEqual(lst.current_data(), 99)
+		sm["navactions"].actions["up"]()
+		self.assertEqual(lst.current_data(), 9)      # H2 skipped going up
+		sel_rows = [r for r in lst.list if any(isinstance(e, dict) and str(e.get("png", "")).endswith("row_sel.png") for e in r[1:])]
+		self.assertEqual(len(sel_rows), 1)           # exactly one highlighted row
+		sm.close()
+
+
+class SatelliteTests(unittest.TestCase):
+	def test_all_satellites_and_measuring(self):
+		test_core.setup_fs()
+		rows = list(test_core.OLD) + [
+			(0x0901, 0x01040000, 0x0010, 0x00AA, 1, "Arabsat Test", "ARB", 11900, 0),
+			(0x0902, 0x00820000, 0x0020, 0x013E, 1, "Hotbird Test", "HB", 11766, 1)]
+		with open(test_core.ROOT + "/etc/enigma2/lamedb", "w") as f:
+			f.write(test_core.make_lamedb(rows))
+		os.makedirs(test_core.ROOT + "/etc/tuxbox", exist_ok=True)
+		with open(test_core.ROOT + "/etc/tuxbox/satellites.xml", "w") as f:
+			f.write('<satellites><sat name="Hot Bird 13B/13C/13E (13.0E)" position="130"/></satellites>')
+		e2._engine[0] = None
+		eng = e2.engine()
+		sats = eng.satellites()
+		self.assertEqual(sorted(d["pos"] for d in sats), [0x82, 0x104, 0xDCA])
+		targets = eng.probe_targets()
+		self.assertEqual(len(targets), 3)
+		from THAMER7.ui.screens import T7Signal
+		from THAMER7.core.lamedb import sat_name
+		sess = FakeSession()
+		sess.nav.ref = "1:0:1:ORIGINAL:0:0:0:0:0:0:"
+		sig = show(T7Signal(sess))
+		self.assertEqual(len(sig["list"].specs), 3)
+		sig.measure_all()                       # MessageBox stub answers yes
+		while sig.meter is not None and sig.meter.timer.active:
+			sig.meter.timer.active = False
+			sig.meter.read()
+		self.assertIsNone(sig.meter)
+		self.assertEqual(sess.nav.played[-1], "1:0:1:ORIGINAL:0:0:0:0:0:0:")   # back to the user's channel
+		measured = [d for d in eng.satellites() if d["avg"] is not None]
+		self.assertEqual(len(measured), 3)
+		self.assertEqual(measured[0]["avg"], 12.3)
+		self.assertIn("Hot Bird", sat_name(130, "en") + sat_name(0x82, "en"))
+		sig.switch_tab(1)
+		self.assertEqual(len(sig["list"].specs), 3)
+		sig.close()
+
+	def test_reload_is_skipped_when_nothing_changed(self):
+		eng = e2.engine()
+		eng.reload_data(force=True)
+		self.assertFalse(eng.reload_data())
+		h1 = eng.health()
+		self.assertIs(eng.health(), h1)          # cached
+		eng.store.touch()
+		self.assertIsNot(eng.health(), h1)       # recomputed after a change
+
+	def test_arabic_is_default(self):
+		self.assertEqual(e2.CFG.language.default, "ar")
+
+
 class SplashTests(unittest.TestCase):
 	def test_intro_runs_and_closes(self):
 		from THAMER7.ui.splash import T7Splash, DURATION, TICK
@@ -319,7 +406,7 @@ class EnglishTests(unittest.TestCase):
 		self.assertEqual(d["c0_title"].getText(), "Repair")
 		self.assertEqual(d.index_of(0, 0), 0)
 		show(T7Clean(s))
-		e2.CFG.language.value = "auto"
+		e2.CFG.language.value = "ar"
 		e2.apply_language()
 
 

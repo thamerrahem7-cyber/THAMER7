@@ -11,8 +11,8 @@ def _day(ts):
 	return time.strftime("%Y%m%d", time.localtime(ts))
 
 
-def record(store, tp_key, pos, snr_db, ts=None, label=""):
-	"""Add one SNR sample (dB)."""
+def record(store, tp_key, pos, snr_db, ts=None, label="", force=False):
+	"""Add one SNR sample (dB). force=True for a measurement the user asked for."""
 	if snr_db is None or snr_db <= 0 or snr_db > 40:
 		return
 	ts = ts or time.time()
@@ -21,7 +21,7 @@ def record(store, tp_key, pos, snr_db, ts=None, label=""):
 	if label:
 		tp["label"] = label
 	recent = tp.setdefault("recent", [])
-	if recent and ts - recent[-1][0] < 300:
+	if recent and ts - recent[-1][0] < 300 and not force:
 		return
 	d = tp["days"].setdefault(_day(ts), [0.0, 0, 99.0])
 	d[0] += snr_db
@@ -112,3 +112,58 @@ def analyze(store, now=None):
 			v["status"] = "lnb"
 	details.sort(key=lambda d: (d["status"] == "ok", d["avg"] or 99))
 	return verdicts, details
+
+
+def by_satellite(store, db, now=None, days=7):
+	"""One summary per satellite in lamedb: channels, transponders and the measured signal."""
+	now = now or time.time()
+	sats = {}
+	for svc in db.services.values():
+		p = svc.pos
+		if p is None:
+			continue
+		d = sats.setdefault(p, {"pos": p, "channels": 0, "tv": 0, "fta": 0, "tps": set(), "avg": None,
+			"last": None, "measured": 0, "series": [], "status": "none"})
+		d["channels"] += 1
+		if not svc.is_radio:
+			d["tv"] += 1
+		if svc.fta:
+			d["fta"] += 1
+		d["tps"].add(svc.tp_key)
+	verdicts, details = analyze(store, now)
+	vmap = dict((v["pos"], v["status"]) for v in verdicts)
+	per_sat = {}
+	for tpk, tp in store["signal"].items():
+		p = tp.get("pos")
+		if p not in sats:
+			continue
+		d = sats[p]
+		recent = tp.get("recent") or []
+		if recent:
+			d["last"] = max(d["last"] or 0, recent[-1][0])
+		series = daily_series(tp, 14, now)
+		if any(v is not None for v in series):
+			d["measured"] += 1
+			per_sat.setdefault(p, []).append(series)
+	out = []
+	for p, d in sats.items():
+		lists = per_sat.get(p, [])
+		merged = []
+		for i in range(14):
+			vals = [sr[i] for sr in lists if sr[i] is not None]
+			merged.append(round(sum(vals) / len(vals), 2) if vals else None)
+		d["series"] = merged
+		last_days = [v for v in merged[-days:] if v is not None]
+		d["avg"] = round(sum(last_days) / len(last_days), 1) if last_days else None
+		d["tps"] = len(d["tps"])
+		d["status"] = vmap.get(p, "ok" if last_days else "none")
+		out.append(d)
+	out.sort(key=lambda d: -d["channels"])
+	return out
+
+
+def quality(snr_db):
+	"""Rough 0-100 quality score for DVB-S/S2 SNR in dB."""
+	if snr_db is None:
+		return None
+	return max(0, min(100, int(round((snr_db - 4.0) / 11.0 * 100))))
