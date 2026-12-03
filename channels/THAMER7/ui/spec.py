@@ -25,7 +25,7 @@ CARDS = [
 ]
 
 # big / header tiles
-CARD_TILES = [(g, c) for _i, g, c in CARDS] + [("flag", "teal"), ("sort", "teal"), ("globe", "teal")]
+CARD_TILES = [(g, c) for _i, g, c in CARDS] + [("flag", "teal"), ("sort", "teal"), ("globe", "teal"), ("list", "blue")]
 
 # list row icons (soft tiles)
 ROW_ICONS = [
@@ -39,7 +39,7 @@ ROW_ICONS = [
 	("chart", "blue"), ("chart", "green"), ("chart", "gold"), ("chart", "grey"),
 	("list", "blue"), ("globe", "blue"), ("tv", "pink"), ("star", "orange"), ("live", "red"), ("down", "gold"),
 	("moon", "pink"), ("calendar", "pink"), ("live", "red"), ("clock", "teal"), ("clock", "grey"), ("tv", "violet"),
-	("star", "gold"), ("wrench", "violet"), ("sort", "teal"), ("undo", "gold"), ("sync", "blue"),
+	("star", "gold"), ("wrench", "violet"), ("sort", "teal"), ("undo", "gold"), ("sync", "blue"), ("list", "violet"),
 ]
 
 CHIP_ICONS = [("tv", "violet"), ("x", "red"), ("warn", "gold"), ("copy", "teal")]

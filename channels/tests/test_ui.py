@@ -113,6 +113,7 @@ def show(scr):
 	return scr
 
 
+
 class UITests(unittest.TestCase):
 	@classmethod
 	def setUpClass(cls):
@@ -159,10 +160,10 @@ class UITests(unittest.TestCase):
 		from THAMER7.ui.screens import T7Sort
 		s = show(T7Sort(self.session))
 		self.assertTrue(s["list"].specs[0].kw.get("header"))
-		for i, m in enumerate(s.meta):               # every option can be chosen without errors
-			if m is None or m[0] in ("pick",):
+		for m in list(s.meta):                       # every option can be chosen without errors
+			if m is None or m[0] in ("pick",) or m not in s.meta:
 				continue
-			s["list"].moveToIndex(i)
+			s["list"].moveToIndex(s.meta.index(m))
 			s.choose()
 			enigma.run_timers()
 		self.assertIn("T7Preview", self.session.opened)
@@ -179,8 +180,8 @@ class UITests(unittest.TestCase):
 		self.assertTrue(p["list"].specs[0].kw.get("flag"))
 		p.ok()                                              # one press: Iraq first on all satellites
 		enigma.run_timers()
-		names = [eng.name_of(e) for e in eng.bouquet(f).entries if e.kind == "service"]
-		self.assertIn(names[0], ("Al Iraqiya", "Al Sharqiya", "Iraqia Sport", "Rudaw", "Karbala TV", "Al Sumaria"))
+		names = [eng.name_of(e) for e in eng.bouquet(eng.view_of(f)).entries if e.kind == "service"]
+		self.assertIn(names[0], ("العراقية HD", "Al Iraqiya", "Al Sharqiya", "Iraqia Sport", "Rudaw", "Karbala TV", "Al Sumaria"))
 		# several countries + one satellite
 		p["list"].moveToIndex(1)
 		p.mark()
@@ -214,7 +215,7 @@ class UITests(unittest.TestCase):
 		self.assertIn(u"وصفة", eng.store["recipes"])
 		p.apply()
 		enigma.run_timers()
-		self.assertEqual(p.closed, (True,))
+		self.assertTrue(p.closed and p.closed[0])
 
 	def test_5_locks_clean(self):
 		from THAMER7.ui.screens import T7Locks, T7Clean, T7CountryOrder
@@ -323,6 +324,79 @@ class UITests(unittest.TestCase):
 		from THAMER7 import plugin
 		self.assertEqual(len(plugin.Plugins()), 4)
 		self.assertEqual(plugin.menu("mainmenu")[0][0], "THAMER 7 Channels")
+
+	def test_9c_editor_multi(self):
+		from THAMER7.ui.screens import T7Editor
+		eng = self.eng()
+		sess = FakeSession()
+		ed = show(T7Editor(sess))
+		f0 = ed.bq
+		n0 = len(ed.pos)
+		self.assertGreater(n0, 5)
+		ed.ok()                                       # nothing marked -> green warns
+		ed.marked = set()
+		ed.delete()
+		self.assertEqual(sess.opened[-1], "MessageBox")
+		for i in (1, 2):
+			ed["list"].moveToIndex(i)
+			ed.ok()
+		self.assertEqual(ed.marked, set([1, 2]))
+		b = eng.bouquet(ed.bq)
+		gone = [eng.name_of(b.entries[ed.pos[i]]) for i in (1, 2)]
+		before = [eng.name_of(e) for e in b.entries]
+		ed.delete()                                   # confirm = yes
+		self.assertEqual(len(ed.pos), n0 - 2)
+		self.assertTrue(eng.is_copy(ed.bq) or ed.bq == f0)
+		names = [eng.name_of(e) for e in eng.bouquet(ed.bq).entries]
+		for g in gone:
+			self.assertEqual(names.count(g), before.count(g) - (2 if gone[0] == gone[1] else 1))
+		# move: last two to the top (ChoiceBox answers the first option = top)
+		last = len(ed.pos) - 1
+		want = [eng.name_of(eng.bouquet(ed.bq).entries[ed.pos[i]]) for i in (last - 1, last)]
+		ed.mark_all(); ed.mark_all()                  # all, then none
+		self.assertEqual(ed.marked, set())
+		for i in (last - 1, last):
+			ed["list"].moveToIndex(i)
+			ed.ok()
+		ed.move()
+		b = eng.bouquet(ed.bq)
+		self.assertEqual([eng.name_of(b.entries[k]) for k in ed.pos[:2]], want)
+		# move with the cursor: mark the first, put it after the 4th
+		first = eng.name_of(b.entries[ed.pos[0]])
+		ed["list"].moveToIndex(0)
+		ed.ok()
+		ed._where((u"", "here"))
+		self.assertTrue(ed.moving)
+		ed["list"].moveToIndex(3)
+		ed.ok()
+		self.assertFalse(ed.moving)
+		b = eng.bouquet(ed.bq)
+		self.assertEqual(eng.name_of(b.entries[ed.pos[3]]), first)
+		ed.cancel()
+
+	def test_9d_web_multi(self):
+		import json
+		from THAMER7.web.api import Api
+		eng = self.eng()
+		api = Api(e2.engine)
+		pin = eng.store["pin"]
+		f = json.loads(api.handle("GET", "/api/status", {}, b"", pin)[2])["bouquets"][0]["file"]
+		get = lambda: json.loads(api.handle("GET", "/api/bouquet", {"f": f}, b"", pin)[2])
+		d = get()
+		ents = [e for e in d["entries"] if e["kind"] in ("service", "iptv")]
+		post = lambda p, x: json.loads(api.handle("POST", p, {}, json.dumps(x).encode(), pin)[2])
+		r = post("/api/delete", {"f": f, "items": [ents[0]["i"], ents[1]["i"]]})
+		self.assertTrue(r["ok"]); self.assertEqual(r["count"], 2)
+		d2 = get()
+		self.assertEqual(len([e for e in d2["entries"] if e["kind"] in ("service", "iptv")]), len(ents) - 2)
+		e2s = [e for e in d2["entries"] if e["kind"] in ("service", "iptv")]
+		r = post("/api/move", {"f": f, "items": [e2s[-1]["i"]], "to": "top"})
+		self.assertTrue(r["ok"])
+		self.assertEqual([e for e in get()["entries"] if e["kind"] in ("service", "iptv")][0]["name"], e2s[-1]["name"])
+		r = post("/api/move", {"f": f, "items": [e2s[-1]["i"]], "to": e2s[3]["i"]})
+		self.assertTrue(r["ok"])
+		self.assertEqual(api.handle("POST", "/api/move_bouquet", {}, json.dumps({"f": f, "items": [1], "dest": "nope"}).encode(),
+			pin)[0], 200)
 
 
 class ListNavTests(unittest.TestCase):

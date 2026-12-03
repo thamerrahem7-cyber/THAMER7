@@ -4,7 +4,7 @@ from Plugins.Plugin import PluginDescriptor
 
 from . import e2
 
-VERSION = "1.6.0"
+VERSION = "1.7.0"
 _monitor = [None]
 
 

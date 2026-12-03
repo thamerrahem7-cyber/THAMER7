@@ -74,6 +74,21 @@ h3{margin:4px 0 12px;font-size:18px}
 .pill{display:inline-block;padding:4px 10px;border-radius:999px;background:#7c5cff22;color:#b9a8ff;margin:4px 0 0 4px;font-size:13px}
 .bar{position:fixed;inset-inline:0;bottom:0;padding:12px 16px calc(12px + env(safe-area-inset-bottom));background:linear-gradient(transparent,var(--bg) 35%);display:flex;gap:8px;justify-content:center;z-index:6}
 .bar .btn{flex:1;max-width:320px}
+.ck{appearance:none;-webkit-appearance:none;width:24px;height:24px;border-radius:8px;border:2px solid #ffffff30;flex:none;cursor:pointer;display:grid;place-content:center;transition:.15s;margin:0}
+.ck:checked{background:linear-gradient(135deg,var(--violet),#5b7bff);border-color:transparent}
+.ck:checked::after{content:"";width:6px;height:11px;border:solid #fff;border-width:0 2.5px 2.5px 0;transform:rotate(45deg) translate(-1px,-1px)}
+.row.sel{border-color:#7c5cffaa;background:linear-gradient(180deg,#7c5cff22,#7c5cff0e)}
+.selbar{position:fixed;inset-inline:0;bottom:0;z-index:7;padding:10px 12px calc(10px + env(safe-area-inset-bottom));background:linear-gradient(transparent,var(--bg) 25%);transform:translateY(110%);transition:transform .3s cubic-bezier(.2,.9,.3,1.2)}
+.selbar.on{transform:none}
+.selbar .in{max-width:760px;margin:auto;background:var(--card2);border:1px solid var(--line);border-radius:20px;padding:10px;box-shadow:0 -10px 40px #000a}
+.selbar .hd{display:flex;align-items:center;justify-content:space-between;padding:2px 6px 8px;font-weight:700}
+.selbar .acts{display:grid;grid-template-columns:repeat(3,1fr);gap:6px}
+.selbar .btn{padding:10px 6px;font-size:13px}
+.btn.red{background:linear-gradient(90deg,#ff3d6a,#ff5c7a);box-shadow:0 8px 20px #ff5c7a33}
+.sheet{position:fixed;inset:0;background:#0009;z-index:30;display:none;align-items:flex-end;justify-content:center}
+.sheet.on{display:flex}
+.sheet .in{background:var(--card2);border-radius:22px 22px 0 0;padding:18px;width:100%;max-width:560px}
+.sheet select,.sheet input[type=number]{width:100%;margin:10px 0;background:var(--card);border:1px solid var(--line);border-radius:12px;padding:12px;font-size:16px}
 .toast{position:fixed;left:50%;top:18px;transform:translate(-50%,-30px);opacity:0;background:var(--card2);border:1px solid var(--line);padding:12px 18px;border-radius:14px;z-index:20;transition:.35s;box-shadow:0 10px 30px #000a}
 .toast.on{opacity:1;transform:translate(-50%,0)}
 .login{max-width:360px;margin:12vh auto;text-align:center}
@@ -131,6 +146,8 @@ select{background:var(--card);border:1px solid var(--line);border-radius:12px;pa
     <div class="card">
       <div class="flex" style="justify-content:space-between"><h3 data-t="myOrder"></h3><select id="bq" onchange="loadBouquet()"></select></div>
       <p class="muted" data-t="dragHelp"></p>
+      <p class="muted" id="copyNote" style="display:none"></p>
+      <label class="muted flex" style="margin:6px 0 10px;gap:10px"><input type="checkbox" class="ck" id="ckAll" onchange="selAll(this.checked)"> <span data-t="selAll"></span></label>
       <div id="list"></div>
     </div>
   </section>
@@ -166,10 +183,29 @@ select{background:var(--card);border:1px solid var(--line);border-radius:12px;pa
       <a class="btn alt" id="dl" style="display:inline-block;text-decoration:none" data-t="download"></a></div>
   </section>
 </div>
+<div class="selbar" id="selbar"><div class="in">
+  <div class="hd"><span id="selN"></span><button class="ico" onclick="selAll(false)">✕</button></div>
+  <div class="acts">
+    <button class="btn red" onclick="multiDelete()" data-t="mDel"></button>
+    <button class="btn alt" onclick="multiMove('top')" data-t="mTop"></button>
+    <button class="btn alt" onclick="multiMove('bottom')" data-t="mBottom"></button>
+    <button class="btn alt" onclick="openSheet('pos')" data-t="mPos"></button>
+    <button class="btn teal" onclick="openSheet('bq')" data-t="mBq"></button>
+    <button class="btn alt" onclick="invertSel()" data-t="mInvert"></button>
+  </div></div></div>
+<div class="sheet" id="sheet" onclick="if(event.target===this)closeSheet()"><div class="in">
+  <h3 id="shTitle"></h3>
+  <div id="shPos"><p class="muted" data-t="mPosHelp"></p><input type="number" id="shNum" min="1" class="inp"></div>
+  <div id="shBq"><select id="shDest"></select><label class="muted flex" style="gap:10px"><input type="checkbox" class="ck" id="shKeep"> <span data-t="mKeep"></span></label></div>
+  <div class="flex" style="gap:8px;margin-top:14px"><button class="btn" style="flex:1" onclick="sheetGo()" data-t="mGo"></button><button class="btn alt" onclick="closeSheet()" data-t="cancel"></button></div>
+</div></div>
 <div class="bar" id="bar" style="display:none"><button class="btn teal" onclick="saveOrder()" data-t="saveOrder"></button></div>
 
 <script>
-var T={ar:{tagline:"مدير القنوات الذكي",pinHelp:"أدخل الرمز الظاهر في إعدادات البلجن على الشاشة",enter:"دخول",logout:"خروج",health:"الصحة",
+var T={ar:{selAll:"تحديد الكل",selN:"%d قناة محددة",mDel:"🗑 حذف",mTop:"⇡ لأول القائمة",mBottom:"⇣ لآخر القائمة",mPos:"↕ لرقم معين",mBq:"➜ لمفضلة أخرى",mInvert:"عكس التحديد",
+mPosHelp:"اكتب رقم القناة التي ستوضع القنوات المحددة قبلها",mKeep:"نسخ مع الإبقاء هنا (بدلاً من النقل)",mGo:"تنفيذ",cancel:"إلغاء",
+mDelQ:"حذف %d قناة محددة دفعة واحدة؟ يمكنك التراجع من السجل.",mDeleted:"تم حذف %d قناة",mMoved:"تم نقل %d قناة",mSaveFirst:"احفظ الترتيب بالسحب أولاً",
+copyNote:"تعمل على نسخة THAMER 7 من «%s» - الأصل لا يتغير",tagline:"مدير القنوات الذكي",pinHelp:"أدخل الرمز الظاهر في إعدادات البلجن على الشاشة",enter:"دخول",logout:"خروج",health:"الصحة",
 channels:"قناة",broken:"معطلة",dead:"متوقفة",dups:"مكررة",t_order:"ترتيبي",t_smart:"الترتيب الذكي",t_repair:"الإصلاح",t_signal:"الإشارة",t_history:"السجل",
 myOrder:"ترتيب المفضلة",dragHelp:"اسحب من المقبض ⋮⋮ لتغيير المكان، والقفل يثبّت رقم القناة",tellMe:"قل لي كيف ترتب",cmdPh:"مثال: الرياضة أولاً ثم العراقية ثم السعودية",
 go:"معاينة",saveRecipe:"احفظ هذا الأمر كوصفة",styles:"أنماط جاهزة",preview:"المعاينة",apply:"تطبيق الترتيب",repair:"القنوات المعطلة",refresh:"تحديث",
@@ -179,7 +215,10 @@ undo:"تراجع",undone:"تم التراجع",none:"لا شيء هنا",underst
 badpin:"الرمز غير صحيح",confirmUndo:"إرجاع القنوات كما كانت قبل هذا التغيير؟",confirmRemove:"حذف القناة من المفضلة؟",
 missing:"غير موجودة",dish:"يبدو أن الطبق انحرف",lnb:"غالباً LNB أو الكابل",partial:"انخفاض في بعض الترددات",weather:"طقس",ok:"مستقرة",
 newch:"قنوات جديدة",hd:"ترقية HD",deadT:"متوقفة",dupT:"مكررة",noSignal:"لا توجد قياسات بعد",was:"كانت:",scan:"من البحث",community:"من المجتمع",notFound:"لم يُعثر على بديل"},
-en:{tagline:"Smart channel manager",pinHelp:"Enter the PIN shown in the plugin settings on your TV",enter:"Enter",logout:"Log out",health:"health",
+en:{selAll:"Select all",selN:"%d channels selected",mDel:"🗑 Delete",mTop:"⇡ To top",mBottom:"⇣ To bottom",mPos:"↕ To number",mBq:"➜ To bouquet",mInvert:"Invert",
+mPosHelp:"Type the channel number the selected channels go before",mKeep:"Copy and keep here (instead of move)",mGo:"Apply",cancel:"Cancel",
+mDelQ:"Delete %d selected channels at once? You can undo from History.",mDeleted:"%d channels deleted",mMoved:"%d channels moved",mSaveFirst:"Save the drag order first",
+copyNote:"Working on the THAMER 7 copy of “%s” - the original is untouched",tagline:"Smart channel manager",pinHelp:"Enter the PIN shown in the plugin settings on your TV",enter:"Enter",logout:"Log out",health:"health",
 channels:"channels",broken:"broken",dead:"dead",dups:"duplicates",t_order:"My order",t_smart:"Smart sort",t_repair:"Repair",t_signal:"Signal",t_history:"History",
 myOrder:"Bouquet order",dragHelp:"Drag the ⋮⋮ handle to move; the lock keeps a channel's number",tellMe:"Tell me how to sort",cmdPh:"e.g. sports first then Iraq then Saudi",
 go:"Preview",saveRecipe:"Save this command as a recipe",styles:"Ready-made styles",preview:"Preview",apply:"Apply order",repair:"Broken channels",refresh:"Refresh",
@@ -197,7 +236,7 @@ clock:'<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',tv:'<rect x="3" y
 x:'<path d="M6 6l12 12M18 6L6 18"/>',warn:'<path d="M12 3l10 18H2z"/><path d="M12 10v5M12 18h.01"/>',
 copy:'<rect x="8" y="8" width="13" height="13" rx="2"/><path d="M4 16V5a1 1 0 0 1 1-1h11"/>'};
 function svg(n){return '<svg class="ic" viewBox="0 0 24 24">'+(IC[n]||"")+'</svg>'}
-var L="ar",PIN="",S=null,BQ=null,TOKEN=null,dirty=false;
+var L="ar",PIN="",S=null,BQ=null,TOKEN=null,dirty=false,SEL={},ITEMS=[],SH=null;
 function ls(k,v){try{if(v===undefined)return localStorage.getItem(k);localStorage.setItem(k,v)}catch(e){return null}}
 function t(k){return (T[L]&&T[L][k])||k}
 function $(id){return document.getElementById(id)}
@@ -227,13 +266,19 @@ function countTo(el,v,suf){var t0=performance.now();suf=suf||"";(function f(n){v
 function fillBq(){var sel=$("bq");sel.innerHTML=S.bouquets.map(function(b){return '<option value="'+esc(b.file)+'">'+esc(b.name)+' ('+b.count+')</option>'}).join("");
 BQ=ls("t7bq")||S.main;if(!S.bouquets.some(function(b){return b.file==BQ}))BQ=S.main;sel.value=BQ}
 function loadBouquet(){BQ=$("bq").value||BQ;ls("t7bq",BQ);dirty=false;$("bar").style.display="none";
-$("list").innerHTML='<div class="spin"></div>';api("/api/bouquet?f="+encodeURIComponent(BQ)).then(function(d){renderList(d.entries)})}
-function renderList(items){var box=$("list");box.innerHTML="";items.forEach(function(it){var r=document.createElement("div");r.dataset.i=it.i;
-if(it.kind=="marker"){r.className="row marker";r.innerHTML='<span class="handle">⋮⋮</span><div class="nm">'+esc(it.name)+'</div>'}
-else{r.className="row"+(it.ok===false?" bad":"");r.innerHTML='<span class="handle">⋮⋮</span><span class="n">'+(it.n||"")+'</span><div class="nm"><div>'+esc(it.name)+
+SEL={};paintSel();
+$("list").innerHTML='<div class="spin"></div>';api("/api/bouquet?f="+encodeURIComponent(BQ)).then(function(d){follow(d.file);
+var src=d.copy_of&&S.bouquets.filter(function(b){return b.file==d.copy_of})[0];$("copyNote").style.display=src?"block":"none";if(src)$("copyNote").textContent=tf("copyNote",src.name);
+ITEMS=d.entries;renderList(d.entries)})}
+function tf(k,v){return t(k).replace(/%[ds]/,v)}
+function follow(f){/* the box maps the chosen bouquet to its THAMER 7 copy by itself: keep the original selected */}
+function renderList(items){var box=$("list");box.innerHTML="";items.forEach(function(it){var r=document.createElement("div");r.dataset.i=it.i;var ck='<input type="checkbox" class="ck"'+(SEL[it.i]?' checked':'')+'>';if(SEL[it.i])r.classList.add("sel");
+if(it.kind=="marker"){r.className="row marker"+(SEL[it.i]?" sel":"");r.innerHTML='<span class="handle">⋮⋮</span>'+ck+'<div class="nm">'+esc(it.name)+'</div>'}
+else{r.className="row"+(it.ok===false?" bad":"")+(SEL[it.i]?" sel":"");r.innerHTML='<span class="handle">⋮⋮</span>'+ck+'<span class="n">'+(it.n||"")+'</span><div class="nm"><div>'+esc(it.name)+
 (it.hd?'<span class="tag hd">HD</span>':'')+'</div><small>'+esc([it.country,it.cat,it.sat].filter(Boolean).join(" · "))+(it.ok===false?' · <span class="err">'+t("missing")+'</span>':'')+'</small></div>'+
 (it.kind=="service"?'<button class="ico'+(it.locked?' on':'')+'" title="lock">'+(it.locked?'🔒':'🔓')+'</button>':'')+'<button class="ico" title="remove">✕</button>';
 var bs=r.querySelectorAll(".ico");if(it.kind=="service"){bs[0].onclick=function(){lock(it.i,bs[0])};bs[1].onclick=function(){removeEntry(it.i,r)}}else bs[0].onclick=function(){removeEntry(it.i,r)}}
+var c=r.querySelector(".ck");c.onchange=function(){if(c.checked)SEL[it.i]=1;else delete SEL[it.i];r.classList.toggle("sel",c.checked);paintSel()};
 box.appendChild(r);r.querySelector(".handle").addEventListener("pointerdown",function(e){drag(e,r)})});if(!items.length)box.innerHTML='<p class="muted">'+t("none")+'</p>'}
 function drag(e,row){e.preventDefault();var box=$("list"),h=window;row.classList.add("dragging");var scroller=null;
 function move(ev){var y=ev.clientY;var vh=window.innerHeight;clearInterval(scroller);if(y<80)scroller=setInterval(function(){window.scrollBy(0,-12)},16);else if(y>vh-110)scroller=setInterval(function(){window.scrollBy(0,12)},16);
@@ -244,9 +289,28 @@ h.addEventListener("pointermove",move);h.addEventListener("pointerup",up);h.addE
 function renumber(){var n=0;[].slice.call($("list").children).forEach(function(r){var s=r.querySelector(".n");if(s){n++;s.textContent=n}})}
 function saveOrder(){var order=[].slice.call($("list").children).map(function(r){return +r.dataset.i});
 api("/api/bouquet/order",{f:BQ,order:order}).then(function(d){if(d.ok){toast(t("saved"));loadBouquet();refreshStatus()}else toast(d.error)})}
+function selList(){return Object.keys(SEL).map(Number).sort(function(a,b){return a-b})}
+function paintSel(){var n=selList().length;$("selbar").classList.toggle("on",n>0);$("selN").textContent=tf("selN",n);
+$("ckAll").checked=n>0&&n==ITEMS.length;$("bar").style.display=dirty&&!n?"flex":"none"}
+function selAll(on){SEL={};if(on)ITEMS.forEach(function(it){SEL[it.i]=1});[].slice.call($("list").children).forEach(function(r){var c=r.querySelector(".ck");if(c){c.checked=!!on;r.classList.toggle("sel",!!on)}});paintSel()}
+function invertSel(){var n={};ITEMS.forEach(function(it){if(!SEL[it.i])n[it.i]=1});SEL=n;[].slice.call($("list").children).forEach(function(r){var c=r.querySelector(".ck");if(c){c.checked=!!SEL[r.dataset.i];r.classList.toggle("sel",c.checked)}});paintSel()}
+function guard(){if(dirty){toast(t("mSaveFirst"));return false}return selList().length>0}
+function done(d,k){if(!d.ok){toast(d.error||"?");return}toast(tf(k,d.count));SEL={};loadBouquet();refreshStatus()}
+function multiDelete(){if(!guard())return;var it=selList();if(!confirm(tf("mDelQ",it.length)))return;
+[].slice.call($("list").querySelectorAll(".row.sel")).forEach(function(r){r.style.transition=".25s";r.style.opacity=0;r.style.transform="translateX(30px)"});
+setTimeout(function(){api("/api/delete",{f:BQ,items:it}).then(function(d){done(d,"mDeleted")})},230)}
+function multiMove(to){if(!guard())return;api("/api/move",{f:BQ,items:selList(),to:to}).then(function(d){done(d,"mMoved")})}
+function openSheet(k){if(!guard())return;SH=k;$("shPos").style.display=k=="pos"?"block":"none";$("shBq").style.display=k=="bq"?"block":"none";
+$("shTitle").textContent=t(k=="pos"?"mPos":"mBq")+"  ·  "+tf("selN",selList().length);
+if(k=="bq")$("shDest").innerHTML=S.bouquets.filter(function(b){return b.file!=BQ}).map(function(b){return '<option value="'+esc(b.file)+'">'+esc(b.name)+'</option>'}).join("");
+else{$("shNum").max=ITEMS.filter(function(x){return x.n}).length+1;$("shNum").value=""}$("sheet").classList.add("on")}
+function closeSheet(){$("sheet").classList.remove("on")}
+function sheetGo(){if(SH=="pos"){var n=+$("shNum").value;if(!n)return;var tgt=ITEMS.filter(function(x){return x.n==n})[0];
+var to=tgt?tgt.i:"bottom";closeSheet();api("/api/move",{f:BQ,items:selList(),to:to}).then(function(d){done(d,"mMoved")})}
+else{var dest=$("shDest").value;if(!dest)return;closeSheet();api("/api/move_bouquet",{f:BQ,items:selList(),dest:dest,keep:$("shKeep").checked}).then(function(d){done(d,"mMoved")})}}
 function lock(i,b){api("/api/lock",{f:BQ,i:i}).then(function(d){b.classList.toggle("on",d.locked);b.textContent=d.locked?"🔒":"🔓"})}
 function removeEntry(i,r){if(!confirm(t("confirmRemove")))return;api("/api/remove",{f:BQ,i:i}).then(function(){r.style.opacity=0;setTimeout(loadBouquet,250);refreshStatus()})}
-function refreshStatus(){api("/api/status").then(function(s){S=s;renderStatus()})}
+function refreshStatus(cb){api("/api/status").then(function(s){S=s;renderStatus();if(cb)cb()})}
 function renderPresets(){var all=S.presets.map(function(p){return{id:p.id,label:p.label}}).concat(S.recipes.map(function(r){return{id:r,label:"★ "+r}}));
 $("presets").innerHTML=all.map(function(p){return '<button class="preset" data-id="'+esc(p.id)+'">'+esc(p.label)+'</button>'}).join("");
 document.querySelectorAll(".preset").forEach(function(b){b.onclick=function(){api("/api/preset",{f:BQ,preset:b.dataset.id}).then(showPreview)}})}

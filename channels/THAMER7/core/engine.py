@@ -26,7 +26,10 @@ DEFAULT_SETTINGS = {
 	"auto_fix": True, "notify_new": True, "countries": ["IQ"], "interest_categories": [],
 	"community_url": "", "report": False, "report_url": "", "now_bouquet": True, "seasonal": True,
 	"events": True, "keep": 15, "main_bouquet": "",
+	"output": "inplace",            # "new": sorting/cleaning goes to a THAMER 7 copy, the original stays untouched
+	"output_name": u"مرتبة - THAMER 7",
 }
+COPY_PREFIX = "userbouquet.thamer7_sorted_"
 
 
 class Hooks(object):
@@ -263,18 +266,74 @@ class Engine(object):
 			r["country_order"] = saved or _country_order(self.settings.get("countries"))
 		return sort_bouquet(b, self.db, self.classifier, r, self.store.locks_for(filename), self.store["watch"], lang())
 
+	# ---------------- "save to a new bouquet" mode
+	def is_copy(self, filename):
+		return bool(filename) and filename.startswith(COPY_PREFIX)
+
+	def copy_of(self, filename):
+		"""Filename of the THAMER 7 copy of a bouquet (whether it exists yet or not)."""
+		base = filename[len("userbouquet."):] if filename.startswith("userbouquet.") else filename
+		base = base.rsplit(".", 1)[0]
+		slug = "".join(c if c.isalnum() or c in "_-" else "_" for c in base)[:40] or "list"
+		return COPY_PREFIX + slug + ".tv"
+
+	def source_of(self, copy_filename):
+		return self.store.data.get("copies", {}).get(copy_filename)
+
+	def _make_copy(self, filename, refresh=False):
+		src = self.bouquet(filename)
+		target = self.copy_of(filename)
+		if self.bouquet(target) is not None and not refresh:
+			return target
+		if src is None:
+			return filename
+		name = self.settings.get("output_name") or DEFAULT_SETTINGS["output_name"]
+		main = self.main_bouquet()
+		if main is not None and main.filename != filename:
+			name = u"%s - %s" % (name, src.display_name())
+		path = os.path.join(self.etc, target)
+		Bouquet(target, name + u" (TV)", [e.clone() for e in src.entries], path).save(path)
+		ensure_in_index(self.etc, target, top=True)
+		copies = self.store.data.setdefault("copies", {})
+		copies[target] = filename
+		for ks in self.store.locks_for(filename):
+			self.store.set_lock(target, ks, True)
+		self.store.save(force=True)
+		self.hooks.reload()
+		self.reload_data(force=True)
+		return target
+
+	def target(self, filename):
+		"""Where an edit of this bouquet is written: itself, or its copy in "new bouquet" mode."""
+		if self.settings.get("output") != "new" or not filename or self.is_copy(filename) or \
+				filename.startswith("userbouquet.thamer7_"):
+			return filename
+		return self._make_copy(filename)
+
+	def refresh_copy(self, copy_filename):
+		"""Rebuild a copy from its original bouquet (keeps its locks)."""
+		src = self.source_of(copy_filename)
+		if not src or self.bouquet(src) is None:
+			return False
+		sid = self.backups.snapshot(_("refresh_copy"))
+		self._make_copy(src, refresh=True)
+		self._finish("sort", _("refresh_copy"), sid)
+		return True
+
 	def apply_sort(self, filename, result, label=None):
-		b = self.bouquet(filename)
-		if not b or result is None:
+		"""Writes the sorted order. Returns the filename that was written (the copy in "new" mode)."""
+		if self.bouquet(filename) is None or result is None:
 			return False
 		sid = self.backups.snapshot(label or _("sort_title"))
+		filename = self.target(filename)
+		b = self.bouquet(filename)
 		b.entries = result.entries
 		b.save()
 		if result.hidden:
 			self._add_to_hidden(result.hidden)
 		self._finish("sort", (label or _("sort_title")) + u" · " + b.display_name(), sid,
 			{"moved": len(result.moved), "hidden": len(result.hidden)})
-		return True
+		return filename
 
 	def _add_to_hidden(self, entries):
 		path = os.path.join(self.etc, HIDDEN_FILE)
@@ -323,17 +382,20 @@ class Engine(object):
 		res = self.sort_preview(filename, {"sections": sections, "markers": "none", "inner": inner, "markers_flow": True})
 		if res is None:
 			return None
+		target = filename
 		if res.moved:
-			self.apply_sort(filename, res, label or _("sort_title"))
-		return {"front": len(res.front), "names": res.front[:8], "moved": len(res.moved), "locked": res.locked}
+			target = self.apply_sort(filename, res, label or _("sort_title"))
+		return {"front": len(res.front), "names": res.front[:8], "moved": len(res.moved), "locked": res.locked,
+			"target": target}
 
 	def sort_by_watching(self, filename):
 		res = self.sort_preview(filename, {"levels": [], "inner": "popular", "markers": "none", "markers_flow": True})
 		watched = sum(1 for e in res.entries if e.kind == "service" and e.key and
 			self.store["watch"].get(key_str(e.key), {}).get("t", 0) > 0) if res else 0
+		target = filename
 		if res and res.moved:
-			self.apply_sort(filename, res, _("q_watch"))
-		return {"front": watched, "moved": len(res.moved) if res else 0,
+			target = self.apply_sort(filename, res, _("q_watch"))
+		return {"front": watched, "moved": len(res.moved) if res else 0, "target": target,
 			"names": [self.name_of(e) for e in (res.entries if res else []) if e.kind == "service"][:min(8, watched)]}
 
 	def smart_auto(self, filename):
@@ -341,9 +403,10 @@ class Engine(object):
 		mine = list(self.settings.get("countries") or [])[:3]
 		sections = [{"country": c} for c in mine] + [{"rest": True, "levels": ["category"]}]
 		res = self.sort_preview(filename, {"sections": sections, "markers": "top", "inner": "popular"})
+		target = filename
 		if res and res.changed:
-			self.apply_sort(filename, res, _("q_auto"))
-		return {"front": len(res.front) if res else 0, "moved": len(res.moved) if res else 0,
+			target = self.apply_sort(filename, res, _("q_auto"))
+		return {"front": len(res.front) if res else 0, "moved": len(res.moved) if res else 0, "target": target,
 			"names": (res.front if res else [])[:8]}
 
 	def sink_dead(self, filename):
@@ -355,6 +418,7 @@ class Engine(object):
 		if not dead:
 			return 0
 		sid = self.backups.snapshot(_("q_sink"))
+		b = self.bouquet(self.target(filename))
 		keep = [e for e in b.entries if e.ref not in dead]
 		b.entries = keep + [e for e in b.entries if e.ref in dead]
 		b.save()
@@ -382,6 +446,79 @@ class Engine(object):
 		self.store.save(force=True)
 		return n
 
+	# ---------------- multi-select editing
+	def view_of(self, filename):
+		"""The bouquet the user actually edits: its THAMER 7 copy when "new bouquet" mode is on and a copy exists."""
+		if self.settings.get("output") == "new" and filename and not filename.startswith("userbouquet.thamer7_"):
+			cp = self.copy_of(filename)
+			if self.bouquet(cp) is not None:
+				return cp
+		return filename
+
+	def _pick(self, b, indices):
+		idx = sorted(set(i for i in indices if 0 <= i < len(b.entries)))
+		return idx, [b.entries[i] for i in idx]
+
+	def delete_entries(self, filename, indices, label=None):
+		"""Remove several entries (by position) at once. Returns (written filename, count)."""
+		filename = self.view_of(filename)  # positions are those of the list the user sees
+		if self.bouquet(filename) is None or not indices:
+			return filename, 0
+		sid = self.backups.snapshot(label or _("ed_delete"))
+		filename = self.target(filename)
+		b = self.bouquet(filename)
+		idx, picked = self._pick(b, indices)
+		drop = set(idx)
+		b.entries = [e for i, e in enumerate(b.entries) if i not in drop]
+		b.save()
+		self._finish("edit", _("ed_deleted", len(picked)) + u" · " + b.display_name(), sid,
+			{"names": [self.name_of(e) for e in picked][:30]})
+		return filename, len(picked)
+
+	def move_entries(self, filename, indices, where, label=None):
+		"""Move several entries together. where: "top", "bottom" or the position (index) to insert before."""
+		filename = self.view_of(filename)  # positions are those of the list the user sees
+		if self.bouquet(filename) is None or not indices:
+			return filename, 0
+		sid = self.backups.snapshot(label or _("ed_move"))
+		filename = self.target(filename)
+		b = self.bouquet(filename)
+		idx, picked = self._pick(b, indices)
+		chosen = set(idx)
+		rest = [e for i, e in enumerate(b.entries) if i not in chosen]
+		if where == "top":
+			at = 0
+		elif where == "bottom":
+			at = len(rest)
+		else:
+			w = max(0, min(int(where), len(b.entries)))
+			at = w - sum(1 for i in idx if i < w)
+		b.entries = rest[:at] + picked + rest[at:]
+		b.save()
+		self._finish("edit", _("ed_moved", len(picked)) + u" · " + b.display_name(), sid,
+			{"names": [self.name_of(e) for e in picked][:30]})
+		return filename, len(picked)
+
+	def move_to_bouquet(self, filename, indices, dest, keep=False, label=None):
+		"""Move (or copy when keep=True) several entries to the end of another bouquet."""
+		filename = self.view_of(filename)  # positions are those of the list the user sees
+		if self.bouquet(filename) is None or self.bouquet(dest) is None or not indices or dest == filename:
+			return filename, 0
+		sid = self.backups.snapshot(label or _("ed_move"))
+		filename = self.target(filename)
+		dest = self.target(dest)
+		b, d = self.bouquet(filename), self.bouquet(dest)
+		idx, picked = self._pick(b, indices)
+		have = set(e.ref for e in d.entries if e.kind != "marker")
+		d.entries.extend(e.clone() for e in picked if e.ref not in have or e.kind == "marker")
+		if not keep:
+			drop = set(idx)
+			b.entries = [e for i, e in enumerate(b.entries) if i not in drop]
+			b.save()
+		d.save()
+		self._finish("edit", _("ed_to_bouquet", len(picked), d.display_name()), sid)
+		return filename, len(picked)
+
 	def bulk(self, ops, label):
 		"""Several bouquet edits under one snapshot. ops: [(filename, op, ref, new_ref)]"""
 		if not ops:
@@ -389,6 +526,7 @@ class Engine(object):
 		sid = self.backups.snapshot(label)
 		touched = {}
 		for fn, op, ref, new in ops:
+			fn = self.target(fn) if fn else fn
 			b = self.bouquet(fn)
 			if not b:
 				continue
@@ -408,6 +546,7 @@ class Engine(object):
 					b.entries.append(Entry("service", ref))
 		for b in touched.values():
 			b.save()
+		self.last_target = list(touched.keys())
 		self._finish("clean", label, sid, {"ops": len(ops)})
 		return len(ops)
 
@@ -425,6 +564,9 @@ class Engine(object):
 		ks = key_str(entry.key)
 		new = ks not in self.store.locks_for(filename)
 		self.store.set_lock(filename, ks, new)
+		cp = self.copy_of(filename)
+		if not self.is_copy(filename) and self.bouquet(cp) is not None:
+			self.store.set_lock(cp, ks, new)
 		self.store.save(force=True)
 		return new
 
@@ -470,10 +612,10 @@ class Engine(object):
 
 	def edit_bouquet(self, filename, op, ref, new_ref=None, label=None):
 		"""op: remove | replace | add"""
-		b = self.bouquet(filename)
-		if not b:
+		if self.bouquet(filename) is None:
 			return False
 		sid = self.backups.snapshot(label or op)
+		b = self.bouquet(self.target(filename))
 		if op == "remove":
 			refs = set(ref) if isinstance(ref, (list, tuple, set)) else set([ref])
 			b.entries = [e for e in b.entries if e.ref not in refs]
@@ -574,6 +716,8 @@ class Engine(object):
 		b = self.main_bouquet()
 		if not b:
 			return None
+		if self.settings.get("output") == "new" and (season or cur):
+			b = self.bouquet(self.target(b.filename)) or b
 		if season and cur != season[0]:
 			if not cur:
 				st["orders"] = {b.filename: [key_str(e.key) for e in b.entries if e.kind == "service" and e.key]}

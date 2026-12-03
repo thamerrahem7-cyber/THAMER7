@@ -7,7 +7,7 @@ import time
 from ..core.lamedb import key_str, sat_name
 from ..core.classifier import category_label, country_label, CATEGORIES, COUNTRIES
 from ..core.sorter import PRESET_LABELS
-from ..core.i18n import lang
+from ..core.i18n import lang, _
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 FONTS = os.path.join(os.path.dirname(HERE), "fonts")
@@ -90,7 +90,7 @@ class Api(object):
 		}
 
 	def get_bouquet(self, eng, q, d):
-		b = eng.bouquet(q.get("f", ""))
+		b = eng.bouquet(eng.view_of(q.get("f", "")))
 		if not b:
 			return 404, "application/json", b'{"error":"no bouquet"}'
 		locks = eng.store.locks_for(b.filename)
@@ -113,11 +113,13 @@ class Api(object):
 					item.update(cat=category_label(t.category, lang()), country=country_label(t.country, lang()),
 						hd=bool(t.hd), sat=sat_name(svc.pos, lang()), fta=svc.fta)
 			out.append(item)
-		return {"file": b.filename, "name": b.display_name(), "entries": out}
+		src = eng.source_of(b.filename)
+		return {"file": b.filename, "name": b.display_name(), "entries": out, "copy_of": src,
+			"output": eng.settings.get("output", "inplace")}
 
 	def post_bouquet_order(self, eng, q, d):
 		"""d = {f, order: [entry indexes in the new order]}"""
-		b = eng.bouquet(d.get("f", ""))
+		b = eng.bouquet(eng.view_of(d.get("f", "")))
 		if not b:
 			return {"ok": False, "error": "no bouquet"}
 		order = [int(x) for x in d.get("order", [])]
@@ -125,21 +127,22 @@ class Api(object):
 		if sorted(order) != sorted(movable):
 			return {"ok": False, "error": "order mismatch, reload"}
 		sid = eng.backups.snapshot(u"web: " + b.display_name())
+		b = eng.bouquet(eng.target(b.filename))
 		new = [b.entries[i] for i in order] + [e for e in b.entries if e.kind == "other"]
 		b.entries = new
 		b.save()
 		eng._finish("sort", u"web: " + b.display_name(), sid)
-		return {"ok": True}
+		return {"ok": True, "file": b.filename}
 
 	def post_lock(self, eng, q, d):
-		b = eng.bouquet(d.get("f", ""))
+		b = eng.bouquet(eng.view_of(d.get("f", "")))
 		i = int(d.get("i", -1))
 		if not b or not (0 <= i < len(b.entries)):
 			return {"ok": False}
 		return {"ok": True, "locked": eng.toggle_lock(b.filename, b.entries[i])}
 
 	def post_remove(self, eng, q, d):
-		b = eng.bouquet(d.get("f", ""))
+		b = eng.bouquet(eng.view_of(d.get("f", "")))
 		i = int(d.get("i", -1))
 		if not b or not (0 <= i < len(b.entries)):
 			return {"ok": False}
@@ -148,6 +151,7 @@ class Api(object):
 		return {"ok": True}
 
 	def _preview(self, eng, f, recipe, label):
+		f = eng.view_of(f)
 		res = eng.sort_preview(f, recipe)
 		if res is None:
 			return {"ok": False, "error": "no bouquet"}
@@ -182,8 +186,36 @@ class Api(object):
 		if not p:
 			return {"ok": False, "error": "preview expired"}
 		f, res, label = p
-		eng.apply_sort(f, res, label)
-		return {"ok": True}
+		return {"ok": True, "file": eng.apply_sort(f, res, label)}
+
+	@staticmethod
+	def _items(d):
+		return [int(x) for x in d.get("items", [])]
+
+	def post_delete(self, eng, q, d):
+		"""d = {f, items: [entry indexes]} - delete several channels at once."""
+		if not eng.bouquet(d.get("f", "")):
+			return {"ok": False, "error": "no bouquet"}
+		fn, n = eng.delete_entries(d["f"], self._items(d), label=u"web: " + _("ed_delete"))
+		return {"ok": bool(n), "count": n, "file": fn}
+
+	def post_move(self, eng, q, d):
+		"""d = {f, items, to: "top" | "bottom" | entry index to insert before}"""
+		if not eng.bouquet(d.get("f", "")):
+			return {"ok": False, "error": "no bouquet"}
+		to = d.get("to", "top")
+		if to not in ("top", "bottom"):
+			to = int(to)
+		fn, n = eng.move_entries(d["f"], self._items(d), to, label=u"web: " + _("ed_move"))
+		return {"ok": bool(n), "count": n, "file": fn}
+
+	def post_move_bouquet(self, eng, q, d):
+		"""d = {f, items, dest, keep} - move (or copy) several channels to another bouquet."""
+		if not eng.bouquet(d.get("f", "")) or not eng.bouquet(d.get("dest", "")):
+			return {"ok": False, "error": "no bouquet"}
+		fn, n = eng.move_to_bouquet(d["f"], self._items(d), d["dest"], keep=bool(d.get("keep")),
+			label=u"web: " + _("ed_move"))
+		return {"ok": bool(n), "count": n, "file": fn}
 
 	def get_repair(self, eng, q, d):
 		eng.reload_data()
@@ -215,7 +247,7 @@ class Api(object):
 		return {"verdicts": verdicts, "details": [dict(x, sat=sat_name(x["pos"], lang())) for x in det]}
 
 	def get_clean(self, eng, q, d):
-		f = q.get("f") or (eng.main_bouquet().filename if eng.main_bouquet() else "")
+		f = eng.view_of(q.get("f") or (eng.main_bouquet().filename if eng.main_bouquet() else ""))
 		return {"dead": eng.dead(), "dups": eng.duplicates(f), "hd": eng.hd_upgrades(f), "new": eng.recent_new()}
 
 	def get_bundle(self, eng, q, d):

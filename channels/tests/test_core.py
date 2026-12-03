@@ -421,6 +421,87 @@ class BigBouquetTests(unittest.TestCase):
 		self.assertEqual(len(LameDB.load(etc).services), len(OLD))
 
 
+class OutputAndMultiEditTests(unittest.TestCase):
+	"""Save into a new bouquet (original untouched) + multi delete / move."""
+	def setUp(self):
+		self.etc = setup_fs()
+		self.eng = Engine(self.etc, ROOT + "/etc/enigma2/thamer7cm", settings={"output": "new"})
+		self.fav = "userbouquet.favourites.tv"
+		with open(self.etc + "/" + self.fav) as f:
+			self.orig = f.read()
+
+	def svc(self, f):
+		return [self.eng.name_of(e) for e in self.eng.bouquet(f).entries if e.kind in ("service", "iptv")]
+
+	def test_new_bouquet_keeps_original(self):
+		r = self.eng.front(self.fav, countries=["IQ"])
+		cp = r["target"]
+		self.assertTrue(self.eng.is_copy(cp))
+		self.assertEqual(self.eng.source_of(cp), self.fav)
+		with open(self.etc + "/" + self.fav) as f:
+			self.assertEqual(f.read(), self.orig)                       # original untouched
+		with open(self.etc + "/bouquets.tv") as f:
+			self.assertIn(cp, f.read())                                  # the copy shows in the channel list
+		self.assertEqual(self.eng.view_of(self.fav), cp)
+		r2 = self.eng.front(self.fav, categories=["sports"])             # chained: works on the copy
+		self.assertEqual(r2["target"], cp)
+		self.assertEqual(len([b for b in self.eng.all_bouquets if self.eng.is_copy(b.filename)]), 1)
+		self.assertTrue(self.eng.refresh_copy(cp))
+
+	def test_multi_delete(self):
+		b = self.eng.bouquet(self.fav)
+		before = self.svc(self.fav)
+		idx = [i for i, e in enumerate(b.entries) if e.kind in ("service", "iptv")][:3]
+		fn, n = self.eng.delete_entries(self.fav, idx)
+		self.assertEqual(n, 3)
+		self.assertNotEqual(fn, self.fav)
+		self.assertEqual(self.svc(fn), before[3:])
+		with open(self.etc + "/" + self.fav) as f:
+			self.assertEqual(f.read(), self.orig)
+
+	def test_multi_move(self):
+		self.eng.settings["output"] = "inplace"
+		b = self.eng.bouquet(self.fav)
+		svc = [i for i, e in enumerate(b.entries) if e.kind in ("service", "iptv")]
+		before = self.svc(self.fav)
+		fn, n = self.eng.move_entries(self.fav, [svc[-1], svc[-2]], "top")
+		self.assertEqual(fn, self.fav)
+		self.assertEqual(self.svc(fn)[:2], [before[-2], before[-1]])          # keep their relative order
+		b = self.eng.bouquet(self.fav)
+		svc = [i for i, e in enumerate(b.entries) if e.kind in ("service", "iptv")]
+		names = self.svc(fn)
+		self.eng.move_entries(self.fav, [svc[0], svc[1]], "bottom")
+		self.assertEqual(self.svc(fn)[-2:], names[:2])
+		b = self.eng.bouquet(self.fav)
+		svc = [i for i, e in enumerate(b.entries) if e.kind in ("service", "iptv")]
+		names = self.svc(fn)
+		self.eng.move_entries(self.fav, [svc[0]], svc[3])                     # before the 4th channel
+		self.assertEqual(self.svc(fn)[2], names[0])
+		self.assertEqual(sorted(self.svc(fn)), sorted(before))                 # nothing lost
+
+	def test_move_to_other_bouquet(self):
+		self.eng.settings["output"] = "inplace"
+		with open(self.etc + "/userbouquet.other.tv", "w") as f:
+			f.write("#NAME Other\n")
+		with open(self.etc + "/bouquets.tv", "a") as f:
+			f.write('#SERVICE 1:7:1:0:0:0:0:0:0:0:FROM BOUQUET "userbouquet.other.tv" ORDER BY bouquet\n')
+		self.eng.reload_data(force=True)
+		other = "userbouquet.other.tv"
+		b = self.eng.bouquet(self.fav)
+		svc = [i for i, e in enumerate(b.entries) if e.kind in ("service", "iptv")][:2]
+		moved = [self.eng.name_of(b.entries[i]) for i in svc]
+		n_before = len(self.svc(self.fav))
+		_fn, n = self.eng.move_to_bouquet(self.fav, svc, other, keep=True)
+		self.assertEqual(n, 2)
+		self.assertEqual(len(self.svc(self.fav)), n_before)                    # copy keeps them here
+		for m in moved:
+			self.assertIn(m, self.svc(other))
+		b = self.eng.bouquet(self.fav)
+		svc = [i for i, e in enumerate(b.entries) if e.kind in ("service", "iptv")][:2]
+		self.eng.move_to_bouquet(self.fav, svc, other)
+		self.assertEqual(len(self.svc(self.fav)), n_before - 2)
+
+
 class NLTests(unittest.TestCase):
 	def test_parse(self):
 		r, s, u = nlcmd.parse(u"ضع القنوات العراقية أولا ثم الرياضة ثم السعودية")

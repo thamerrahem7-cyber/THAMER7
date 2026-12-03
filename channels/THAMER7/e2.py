@@ -35,6 +35,8 @@ _c.main_bouquet = ConfigText(default="", fixed_size=False)
 _c.peer = ConfigText(default="", fixed_size=False)
 _c.peer_pin = ConfigText(default="", fixed_size=False)
 _c.last_bouquet = ConfigText(default="", fixed_size=False)
+_c.output = ConfigSelection(default="new", choices=[("new", u"مفضلة جديدة / New bouquet"), ("inplace", u"نفس المفضلة / Same bouquet")])
+_c.output_name = ConfigText(default=u"مرتبة - THAMER 7", fixed_size=False)
 
 CFG = _c
 
@@ -50,6 +52,12 @@ def apply_language():
 		except Exception:
 			code = "en"
 	i18n.set_lang(code)
+	try:
+		ar = i18n.lang() == "ar"
+		CFG.output.setChoices([("new", u"مفضلة جديدة (الأصل لا يتغير)" if ar else u"New bouquet (original unchanged)"),
+			("inplace", u"نفس المفضلة" if ar else u"Same bouquet")], default="new")
+	except Exception:
+		pass
 
 
 def is_rtl():
@@ -64,6 +72,7 @@ def settings_dict():
 		"report_url": CFG.report_url.value.strip(), "now_bouquet": CFG.now_bouquet.value,
 		"seasonal": CFG.seasonal.value, "events": CFG.events.value, "keep": int(CFG.keep.value),
 		"main_bouquet": CFG.main_bouquet.value,
+		"output": CFG.output.value, "output_name": CFG.output_name.value.strip() or u"مرتبة - THAMER 7",
 	}
 
 
