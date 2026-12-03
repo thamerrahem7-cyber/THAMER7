@@ -189,6 +189,15 @@ class Monitor(object):
 				eng.vault_backup(u"auto")
 			except Exception as e:
 				print("[THAMER7] auto backup: %s" % e)
+		if e2.CFG.auto_update.value and time.time() - (last.get("update") or {}).get("t", 0) > 20 * 3600:
+			def got(info, err):
+				if info and info.get("available") and last.get("update_noted") != info["version"]:
+					last["update_noted"] = info["version"]
+					eng.hooks.notify(_("up_notice", info["version"]))
+			try:
+				e2.check_update(got)
+			except Exception as e:
+				print("[THAMER7] update check: %s" % e)
 		iid = extras.image_id()
 		if iid and last.get("image_id") != iid:
 			if last.get("image_id"):

@@ -67,6 +67,9 @@ class T7Services(T7ListScreen):
 		add("profiles", _("pf_title"), _("pf_entry_s"), act[0] if act else u"", "violet", ("users", "violet"))
 		add("share", _("sh_title"), _("sh_entry_s"), u"", "teal", ("share", "teal"))
 		head(_("sv_tools"))
+		up = e2.update_known()
+		add("update", _("up_title"), _("up_entry_s"), _("up_badge", up["version"]) if up.get("available") else
+			u"v" + e2.plugin_version(), "orange" if up.get("available") else "grey", ("save", "green"))
 		add("vault", _("vt_title"), _("vt_entry_s"), fmt_time(last) if last else u"", "green", ("shield", "green"))
 		add("picons", _("pc_title"), _("pc_entry_s"), u"", "blue", ("image", "blue"))
 		add("check", _("ck_title"), _("ck_entry_s"), u"", "green", ("check", "green"))
@@ -78,7 +81,7 @@ class T7Services(T7ListScreen):
 		i = self["list"].getSelectionIndex()
 		if i is None or i >= len(self.meta) or not self.meta[i]:
 			return
-		cls = {"matches": T7Matches, "phone": T7Phone, "report": T7Report, "kids": T7Kids, "profiles": T7Profiles,
+		cls = {"update": T7Update, "matches": T7Matches, "phone": T7Phone, "report": T7Report, "kids": T7Kids, "profiles": T7Profiles,
 			"share": T7Share, "vault": T7Vault, "picons": T7Picons, "check": T7Check, "history": T7History,
 			"locks": T7Locks}[self.meta[i]]
 		self.session.openWithCallback(lambda *a: self.fill(), cls)
@@ -747,3 +750,94 @@ class T7Check(T7ListScreen):
 			self.session.open(T7Phone)
 		elif key == "chk_picons":
 			self.session.open(T7Picons)
+
+
+# ====================================================================== updater
+class T7Update(T7ListScreen):
+	ICON = ("save", "green")
+
+	def __init__(self, session):
+		T7ListScreen.__init__(self, session, _("up_title"), _("up_checking"))
+		self.info = None
+		self.err = None
+		self.working = False
+		self.standard_actions({"ok": self.update, "green": self.update, "yellow": self.check, "blue": self.toggle_auto,
+			"cancel": self.back, "red": self.back})
+		self.set_keys(_("k_back"), _("up_now"), _("up_check"), _("up_auto"))
+
+	def layout_finished(self):
+		T7ListScreen.layout_finished(self)
+		self["info"].setText(_("up_hint"))
+		self.fill()
+		self.later(self.check, 100)
+
+	def check(self):
+		if self.working:
+			return
+		self.set_sub(_("up_checking"))
+
+		def got(info, err):
+			self.info, self.err = info, err
+			self.fill()
+		e2.check_update(got)
+
+	def fill(self):
+		cur = e2.plugin_version()
+		known = e2.update_known()
+		latest = (self.info or {}).get("version") or known.get("version") or u"--"
+		avail = bool(self.info and self.info.get("available")) or (not self.info and known.get("available"))
+		if self.err and not self.working:
+			self.set_sub(_("up_fail", self.err))
+		elif self.info and not self.working:
+			self.set_sub(_("up_new", latest) if avail else _("up_none"))
+		rows = [row(0, _("up_current"), u"THAMER 7 Channels", u"v" + cur, C["teal"], C["teal"], None, self.rtl,
+				icon=("check", "green")),
+			row(1, _("up_latest"), _("up_last", fmt_time(known.get("t"))) if known.get("t") else u"",
+				u"v" + latest, C["orange"] if avail else C["green"], C["orange"] if avail else C["line"], None, self.rtl,
+				icon=("save", "green"))]
+		on = e2.CFG.auto_update.value
+		rows.append(row(2, _("up_auto"), _("up_auto_s"), _("on") if on else _("off"), C["green"] if on else C["grey"],
+			C["line"], None, self.rtl, icon=("clock", "green")))
+		notes = (self.info or known).get("notes_ar" if lang() == "ar" else "notes_en") or []
+		if notes and avail:
+			rows.append(row(None, _("up_notes"), header=True, rtl=self.rtl))
+			for n in notes[:12]:
+				rows.append(row(len(rows), n, u"", u"", None, C["violet"], None, self.rtl, icon=("star", "violet")))
+		self["key_green"].setText(_("up_now") if avail else u"")
+		self._sync_pills()
+		self.set_rows(rows, index=self["list"].cur or 0)
+
+	def toggle_auto(self):
+		e2.CFG.auto_update.value = not e2.CFG.auto_update.value
+		e2.CFG.auto_update.save()
+		self.fill()
+
+	def update(self):
+		if self.working or not self.info or not self.info.get("available"):
+			return
+		info = self.info
+
+		def go(ans):
+			if not ans:
+				return
+			self.working = True
+			self.set_sub(_("up_download", 0))
+
+			def progress(stage, pct):
+				self.set_sub(_("up_download", pct) if stage == "download" else _("up_installing"))
+
+			def done(ok, text):
+				self.working = False
+				if ok:
+					self.session.openWithCallback(lambda yes: yes and e2.restart_gui(self.session), MessageBox,
+						_("up_done", info["version"]), MessageBox.TYPE_YESNO)
+				else:
+					self.session.open(MessageBox, _("up_error", text[-600:]), MessageBox.TYPE_ERROR)
+				self.fill()
+			e2.run_update(info, progress, done)
+		self.session.openWithCallback(go, MessageBox, _("up_q", e2.plugin_version(), info["version"]),
+			MessageBox.TYPE_YESNO)
+
+	def back(self):
+		if not self.working:
+			self.close()

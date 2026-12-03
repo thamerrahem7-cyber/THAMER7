@@ -3,6 +3,30 @@
 LANG = ["ar"]
 
 S = {
+	# ---- 2.0 updater
+	"up_title": (u"تحديث البلجن", u"Update the plugin"),
+	"up_entry_s": (u"يتحقق من وجود إصدار جديد وينزّله ويثبّته من داخل البلجن", u"Checks for a new version, downloads and installs it from inside the plugin"),
+	"up_current": (u"الإصدار المثبّت", u"Installed version"),
+	"up_latest": (u"آخر إصدار", u"Latest version"),
+	"up_checking": (u"جارٍ التحقق من وجود تحديث...", u"Checking for updates..."),
+	"up_new": (u"يتوفر إصدار جديد: %s", u"New version available: %s"),
+	"up_none": (u"لديك آخر إصدار", u"You have the latest version"),
+	"up_fail": (u"تعذر الاتصال بالمستودع: %s", u"Could not reach the repository: %s"),
+	"up_now": (u"تحديث الآن", u"Update now"),
+	"up_check": (u"التحقق الآن", u"Check now"),
+	"up_auto": (u"التحقق التلقائي من التحديثات", u"Check for updates automatically"),
+	"up_auto_s": (u"مرة يومياً، ويظهر تنبيه عند وجود إصدار جديد", u"Once a day, with a notice when a new version is out"),
+	"up_notes": (u"الجديد في هذا الإصدار", u"What's new"),
+	"up_q": (u"تحديث THAMER 7 Channels من %s إلى %s؟\nإعداداتك وترتيبك تبقى كما هي.", u"Update THAMER 7 Channels from %s to %s?\nYour settings and order are kept."),
+	"up_download": (u"تنزيل التحديث... %d%%", u"Downloading the update... %d%%"),
+	"up_installing": (u"تثبيت التحديث...", u"Installing the update..."),
+	"up_done": (u"تم التحديث إلى %s.\nيجب إعادة تشغيل الواجهة لتشغيل الإصدار الجديد. إعادة التشغيل الآن؟", u"Updated to %s.\nThe GUI must restart to run the new version. Restart now?"),
+	"up_error": (u"فشل التحديث:\n%s\n\nيمكنك التحديث بأمر التلنت المعتاد", u"Update failed:\n%s\n\nYou can still update with the usual telnet command"),
+	"up_notice": (u"يتوفر تحديث جديد لـ THAMER 7 Channels (الإصدار %s). افتح البلجن ← الخدمات ← تحديث البلجن", u"A THAMER 7 Channels update is available (%s). Open the plugin > Services > Update"),
+	"up_badge": (u"جديد %s", u"New %s"),
+	"up_hint": (u"الأخضر تحديث الآن   ·   الأصفر التحقق الآن   ·   الأزرق التحقق التلقائي", u"Green updates now   ·   Yellow checks now   ·   Blue automatic check"),
+	"up_last": (u"آخر تحقق: %s", u"Last check: %s"),
+
 	# ---- 1.9 services hub
 	"c_services": (u"الخدمات", u"Services"),
 	"c_services_s": (u"نسخ واستعادة، مباريات، أطفال، عائلة...", u"Backup, matches, kids, family..."),

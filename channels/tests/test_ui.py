@@ -459,9 +459,9 @@ class UITests(unittest.TestCase):
 		sess = FakeSession()
 		hub = show(SV.T7Services(sess))
 		keys = [m for m in hub.meta if m]
-		self.assertEqual(len(keys), 11)
+		self.assertEqual(len(keys), 12)
 		for k in keys:                                 # every service opens without errors
-			if k in ("history", "locks"):
+			if k in ("history", "locks", "update"):
 				continue
 			hub["list"].moveToIndex(hub.meta.index(k))
 			hub.ok()
@@ -511,6 +511,53 @@ class UITests(unittest.TestCase):
 		from THAMER7.ui.main import T7Dashboard
 		d = show(T7Dashboard(sess))
 		d.open_card("services")
+
+	def test_9h_updater(self):
+		"""Update from inside the plugin: check, download, install, offer a GUI restart."""
+		import io
+		from THAMER7.core import updater
+		from THAMER7.ui import services as SV
+		pkg = b"!<arch>\n" + b"x" * 20000
+		info = json.dumps({"version": "9.9.9", "notes_ar": [u"ميزة جديدة"], "notes_en": ["New"], "size": len(pkg)})
+
+		class R(io.BytesIO):
+			headers = {}
+
+		def opener(url, timeout=20):
+			if url.endswith(".json"):
+				return R(info.encode("utf-8"))
+			if url.endswith(".ipk"):
+				self.assertIn("_9.9.9_all.ipk", url)
+				return R(pkg)
+			raise IOError(url)
+		ran = []
+		old = (updater._open, updater.install)
+		updater._open = opener
+		updater.fetch_info.__defaults__ = (opener,)
+		updater.download.__defaults__ = ("/tmp", None, opener)
+		updater.install = lambda path, runner=None: (ran.append(path) or True, "Installing ... Configuring ...")
+		restarted = []
+		old_rs = e2.restart_gui
+		e2.restart_gui = lambda ses: restarted.append(1)
+		try:
+			sess = FakeSession()
+			up = show(SV.T7Update(sess)); enigma.run_timers()
+			self.assertTrue(up.info["available"])
+			self.assertEqual(up["key_green"].getText(), i18n.S["up_now"][0])
+			up.update()                                 # yes -> download -> install -> restart yes
+			self.assertEqual(len(ran), 1)
+			self.assertEqual(restarted, [1])
+			self.assertEqual(e2.update_known()["version"], "9.9.9")
+			from THAMER7.web.api import Api
+			api = Api(e2.engine)
+			u = json.loads(api.handle("GET", "/api/update", {}, b"", self.eng().store["pin"])[2])
+			self.assertTrue(u["available"])
+		finally:
+			updater._open, updater.install = old
+			updater.fetch_info.__defaults__ = (old[0],)
+			updater.download.__defaults__ = ("/tmp", None, old[0])
+			e2.restart_gui = old_rs
+			self.eng().store["last"].pop("update", None)
 
 
 class ListNavTests(unittest.TestCase):

@@ -38,6 +38,7 @@ _c.last_bouquet = ConfigText(default="", fixed_size=False)
 _c.output = ConfigSelection(default="new", choices=[("new", u"مفضلة جديدة / New bouquet"), ("inplace", u"نفس المفضلة / Same bouquet")])
 _c.output_name = ConfigText(default=u"مرتبة - THAMER 7", fixed_size=False)
 _c.auto_backup = ConfigYesNo(default=True)
+_c.auto_update = ConfigYesNo(default=True)
 _c.picon_url = ConfigText(default="", fixed_size=False)
 
 CFG = _c
@@ -426,3 +427,65 @@ def picon_dest():
 	if dirs:
 		return dirs[0]
 	return paths.p("/usr/share/enigma2/picon")
+
+
+# ====================================================================== 2.0 updater
+def plugin_version():
+	from .version import VERSION
+	return VERSION
+
+
+def check_update(cb):
+	"""cb(info_or_None, error_or_None) - info gets "available" (bool). Remembered in the store."""
+	from twisted.internet import threads
+	from .core import updater
+	eng = engine()
+
+	def ok(info):
+		info["available"] = updater.newer(info["version"], plugin_version())
+		eng.store["last"]["update"] = {"t": int(time.time()), "version": info["version"], "available": info["available"],
+			"notes_ar": info.get("notes_ar", []), "notes_en": info.get("notes_en", [])}
+		eng.store.save(force=True)
+		cb(info, None)
+
+	def bad(f):
+		cb(None, str(f.value))
+	threads.deferToThread(updater.fetch_info).addCallbacks(ok, bad)
+
+
+def run_update(info, progress, done):
+	"""Download and install in a thread. progress(stage, percent); done(ok, text)."""
+	from twisted.internet import threads, reactor
+	from .core import updater
+
+	def work():
+		def prog(got, total):
+			reactor.callFromThread(progress, "download", int(got * 100 / total) if total else 0)
+		path = updater.download(info, "/tmp", prog)
+		reactor.callFromThread(progress, "install", 100)
+		return updater.install(path)
+
+	def ok(res):
+		done(res[0], res[1])
+
+	def bad(f):
+		done(False, str(f.value))
+	threads.deferToThread(work).addCallbacks(ok, bad)
+
+
+def restart_gui(session):
+	engine().store.save(force=True)
+	try:
+		from Screens.Standby import TryQuitMainloop
+		session.open(TryQuitMainloop, 3)
+	except Exception:
+		os.system("killall -9 enigma2")
+
+
+def update_known():
+	"""Last check result {version, available, ...} or {}."""
+	u = engine().store["last"].get("update") or {}
+	if u.get("available"):
+		from .core import updater
+		u = dict(u, available=updater.newer(u.get("version"), plugin_version()))
+	return u

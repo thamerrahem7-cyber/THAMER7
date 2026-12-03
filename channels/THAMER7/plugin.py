@@ -4,7 +4,7 @@ from Plugins.Plugin import PluginDescriptor
 
 from . import e2
 
-VERSION = "1.9.0"
+from .version import VERSION  # noqa: F401
 _monitor = [None]
 
 

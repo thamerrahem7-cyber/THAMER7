@@ -1,0 +1,10 @@
+Package: enigma2-plugin-extensions-thamer7channels
+Version: 2.0.0
+Description: THAMER 7 Channels - smart channel manager: repair moved channels, smart sort, locks, signal care, phone panel
+Section: extra
+Priority: optional
+Maintainer: THAMER 7
+Architecture: all
+Depends: enigma2
+Installed-Size: 5948
+Source: THAMER7CM

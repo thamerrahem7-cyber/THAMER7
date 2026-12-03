@@ -124,3 +124,10 @@ pf = show(SV.T7Profiles(s)); eng.profiles.create(u"أبو أحمد"); eng.profil
 r = show(SV.T7Report(s)); enigma.run_timers(); snap(r, "30_report")
 ck = show(SV.T7Check(s)); enigma.run_timers(); snap(ck, "31_check")
 pc = show(SV.T7Picons(s)); enigma.run_timers(); snap(pc, "32_picons")
+import io, json as _j
+from THAMER7.core import updater
+class _R(io.BytesIO):
+    headers = {}
+_info = _j.dumps({"version": "2.0.1", "notes_ar": [u"تحديث البلجن من داخله بضغطة واحدة", u"تنبيه تلقائي عند وجود إصدار جديد", u"تحسينات في السرعة"], "notes_en": ["x"]})
+updater.fetch_info.__defaults__ = (lambda url, timeout=20: _R(_info.encode("utf-8")),)
+up = show(SV.T7Update(s)); enigma.run_timers(); snap(up, "33_update")

@@ -664,6 +664,24 @@ class ServicesTests(unittest.TestCase):
 		self.assertIn("8.1", extras.image_id())
 		self.assertEqual(extras.image_name(), "openatv 8.1")
 
+	def test_updater_parse(self):
+		from THAMER7.core import updater
+		self.assertTrue(updater.newer("2.0.1", "2.0.0"))
+		self.assertTrue(updater.newer("2.10.0", "2.9.9"))
+		self.assertFalse(updater.newer("1.9.0", "2.0.0"))
+		i = updater.parse_info('#!/bin/sh\nVERSION="2.1.0"\nPKG=x\n')
+		self.assertEqual(i["version"], "2.1.0")
+		self.assertTrue(i["url"].endswith("packages/enigma2-plugin-extensions-thamer7channels_2.1.0_all.ipk"))
+		i = updater.parse_info('{"version": "2.2.0", "notes_ar": ["a"]}')
+		self.assertEqual(i["notes_ar"], ["a"])
+		with self.assertRaises(ValueError):
+			updater.parse_info("<html>404</html>")
+		ok, out = updater.install(ROOT + "/nothing.ipk", runner=lambda cmd: (0, b"Installing x\nConfiguring x\n"))
+		self.assertTrue(ok)
+		self.assertIn("--force-reinstall", updater.install_cmd("/tmp/a.ipk"))
+		ok, out = updater.install(ROOT + "/nothing.ipk", runner=lambda cmd: (255, b"Collected errors: * opkg_install"))
+		self.assertFalse(ok)
+
 	def test_qr(self):
 		from THAMER7.core import qr
 		m = qr.encode("http://192.168.1.50:8787/#pin=123456")

@@ -268,6 +268,46 @@ class Api(object):
 		return 200, "application/zip", eng.bundle()
 
 	# ------------------------------------------------------------ 1.9: remote, matches, backup, share
+	# ------------------------------------------------------------ 2.0: updates
+	_upd = {"stage": "idle", "pct": 0, "msg": u""}
+
+	def get_update(self, eng, q, d):
+		from .. import e2
+		k = e2.update_known()
+		return {"current": e2.plugin_version(), "latest": k.get("version"), "available": bool(k.get("available")),
+			"notes": k.get("notes_ar" if lang() == "ar" else "notes_en") or [], "t": k.get("t"), "state": self._upd}
+
+	def post_update_check(self, eng, q, d):
+		from .. import e2
+		self._upd.update(stage="checking", msg=u"")
+
+		def got(info, err):
+			self._upd.update(stage="idle", msg=err or u"")
+		e2.check_update(got)
+		return {"ok": True}
+
+	def post_update_run(self, eng, q, d):
+		from .. import e2
+		from ..core import updater
+		k = e2.update_known()
+		if not k.get("available") or self._upd["stage"] in ("download", "install"):
+			return {"ok": False}
+		info = {"version": k["version"], "url": updater.ipk_url(k["version"])}
+		self._upd.update(stage="download", pct=0, msg=u"")
+
+		def progress(stage, pct):
+			self._upd.update(stage=stage, pct=pct)
+
+		def done(ok, text):
+			self._upd.update(stage="done" if ok else "error", msg=text[-400:])
+		e2.run_update(info, progress, done)
+		return {"ok": True}
+
+	def post_restart(self, eng, q, d):
+		from .. import e2
+		e2.restart_gui(e2.session())
+		return {"ok": True}
+
 	def get_now(self, eng, q, d):
 		from .. import e2
 		return e2.now_playing()

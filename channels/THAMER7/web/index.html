@@ -218,6 +218,10 @@ select{background:var(--card);border:1px solid var(--line);border-radius:12px;pa
   </section>
 
   <section class="panel" id="p-more">
+    <div class="card" id="updCard"><h3 data-t="upd"></h3><p id="updTxt" class="muted"></p><div id="updNotes"></div>
+      <div class="pbar" id="updBar" style="display:none"><i id="updFill"></i></div>
+      <div class="flex" style="gap:8px;margin-top:12px"><button class="btn teal" id="updGo" style="display:none" onclick="updRun()" data-t="updNow"></button>
+      <button class="btn alt" onclick="updCheck()" data-t="updCheck"></button><button class="btn" id="updRestart" style="display:none" onclick="api('/api/restart',{})" data-t="updRestart"></button></div></div>
     <div class="card"><h3 data-t="vault"></h3><p class="muted" data-t="vaultHelp"></p>
       <button class="btn teal" onclick="vaultNow()" data-t="vaultNow"></button><div id="vList" style="margin-top:12px"></div></div>
     <div class="card"><h3 data-t="shareTitle"></h3><p class="muted" data-t="shareHelp"></p>
@@ -253,7 +257,8 @@ select{background:var(--card);border:1px solid var(--line);border-radius:12px;pa
 <div class="bar" id="bar" style="display:none"><button class="btn teal" onclick="saveOrder()" data-t="saveOrder"></button></div>
 
 <script>
-var T={ar:{t_remote:"الريموت",t_more:"المزيد",now:"الآن",matches:"مباريات اليوم",zapList:"قنوات مفضلتك",noMatches:"لا توجد مباريات في دليل البرامج",
+var T={ar:{upd:"تحديث البلجن",updNow:"تحديث الآن",updCheck:"التحقق الآن",updRestart:"إعادة تشغيل الواجهة",updCur:"المثبّت: %s",updNew:"يتوفر إصدار جديد: %s",
+updLatest:"لديك آخر إصدار",updDl:"تنزيل... %d%%",updInst:"تثبيت...",updDone:"تم التحديث. أعد تشغيل الواجهة",updErr:"فشل التحديث",t_remote:"الريموت",t_more:"المزيد",now:"الآن",matches:"مباريات اليوم",zapList:"قنوات مفضلتك",noMatches:"لا توجد مباريات في دليل البرامج",
 watch:"شاهد",remind:"تذكير",record:"تسجيل",timerOk:"تمت الإضافة",vault:"النسخ الاحتياطي",vaultHelp:"نسخة كاملة على فلاشة أو هارد الرسيفر، تستعيدها بعد التفليش",
 vaultNow:"نسخة احتياطية الآن",noMedia:"لا توجد فلاشة أو هارد في الرسيفر",shareTitle:"مشاركة الترتيب",shareHelp:"أرسل هذا الرمز لصديقك، أو اكتب رمزه هنا لتطبيق ترتيبه",
 importTitle:"استيراد قائمة",importHelp:"اختر ملف القائمة (zip) الذي نزّلته من رسيفر آخر",importBtn:"استيراد",imported:"تم استيراد %d ملف",
@@ -273,7 +278,8 @@ undo:"تراجع",undone:"تم التراجع",none:"لا شيء هنا",underst
 badpin:"الرمز غير صحيح",confirmUndo:"إرجاع القنوات كما كانت قبل هذا التغيير؟",confirmRemove:"حذف القناة من المفضلة؟",
 missing:"غير موجودة",dish:"يبدو أن الطبق انحرف",lnb:"غالباً LNB أو الكابل",partial:"انخفاض في بعض الترددات",weather:"طقس",ok:"مستقرة",
 newch:"قنوات جديدة",hd:"ترقية HD",deadT:"متوقفة",dupT:"مكررة",noSignal:"لا توجد قياسات بعد",was:"كانت:",scan:"من البحث",community:"من المجتمع",notFound:"لم يُعثر على بديل"},
-en:{t_remote:"Remote",t_more:"More",now:"Now",matches:"Today's matches",zapList:"Your channels",noMatches:"No matches in the guide",
+en:{upd:"Update the plugin",updNow:"Update now",updCheck:"Check now",updRestart:"Restart the GUI",updCur:"Installed: %s",updNew:"New version: %s",
+updLatest:"You have the latest version",updDl:"Downloading... %d%%",updInst:"Installing...",updDone:"Updated. Restart the GUI",updErr:"Update failed",t_remote:"Remote",t_more:"More",now:"Now",matches:"Today's matches",zapList:"Your channels",noMatches:"No matches in the guide",
 watch:"Watch",remind:"Remind",record:"Record",timerOk:"Added",vault:"Backup",vaultHelp:"A full backup on the receiver's USB/HDD, to restore after flashing",
 vaultNow:"Back up now",noMedia:"No USB or HDD in the receiver",shareTitle:"Share your order",shareHelp:"Send this code to a friend, or type theirs here",
 importTitle:"Import a list",importHelp:"Choose the list file (zip) downloaded from another receiver",importBtn:"Import",imported:"%d files imported",
@@ -430,10 +436,19 @@ document.querySelectorAll("#mList [data-r]").forEach(function(b){b.onclick=funct
 api("/api/bouquet?f="+encodeURIComponent(BQ||S.main)).then(function(d){var n=0;$("zList").innerHTML=d.entries.filter(function(e){return e.kind=="service"}).slice(0,200).map(function(e){n++;
 return '<div class="mrow" data-ref="'+esc(e.ref||"")+'"><div class="tm">'+e.n+'</div><div class="nm"><div>'+esc(e.name)+'</div><small>'+esc([e.country,e.cat].filter(Boolean).join(" · "))+'</small></div><button class="ico">▶</button></div>'}).join("");
 document.querySelectorAll("#zList .mrow").forEach(function(r){r.querySelector(".ico").onclick=function(){api("/api/zap",{ref:r.dataset.ref}).then(function(){setTimeout(loadNow,1500)})}})})}
-function loadMore(){api("/api/vault").then(function(d){$("vList").innerHTML=(d.media.length?"":'<p class="err">'+t("noMedia")+'</p>')+d.items.map(function(b){return '<div class="mrow"><div class="nm"><div>'+new Date(b.t*1000).toLocaleString()+'</div><small>'+esc(b.media)+' · '+(b.size/1048576).toFixed(1)+' MB</small></div><a class="btn alt" style="text-decoration:none" href="/api/vault_file?pin='+PIN+'&name='+encodeURIComponent(b.name)+'">⬇</a></div>'}).join("")});
+function loadMore(){loadUpd();api("/api/vault").then(function(d){$("vList").innerHTML=(d.media.length?"":'<p class="err">'+t("noMedia")+'</p>')+d.items.map(function(b){return '<div class="mrow"><div class="nm"><div>'+new Date(b.t*1000).toLocaleString()+'</div><small>'+esc(b.media)+' · '+(b.size/1048576).toFixed(1)+' MB</small></div><a class="btn alt" style="text-decoration:none" href="/api/vault_file?pin='+PIN+'&name='+encodeURIComponent(b.name)+'">⬇</a></div>'}).join("")});
 api("/api/order_code").then(function(d){$("myCode").textContent=d.code||"--"});
 api("/api/report").then(function(r){$("repBox").innerHTML=[[t("hoursW"),r.hours],[t("fixedW"),r.fixed],[t("newW"),r.new],[t("healthW"),r.health+"%"]].map(function(x){return '<div class="mrow"><div class="nm"><div>'+x[0]+'</div></div><b>'+x[1]+'</b></div>'}).join("")+
 (r.top||[]).map(function(x){return '<div class="mrow"><div class="nm"><div>★ '+esc(x[0])+'</div></div><small>'+x[1]+' h</small></div>'}).join("")})}
+var UPT=null;function loadUpd(){api("/api/update").then(function(u){var st=u.state||{};
+var txt=tf("updCur",u.current)+" · "+(u.available?tf("updNew",u.latest):t("updLatest"));
+if(st.stage=="download")txt=tf("updDl",st.pct);if(st.stage=="install")txt=t("updInst");if(st.stage=="done")txt=t("updDone");if(st.stage=="error")txt=t("updErr")+": "+(st.msg||"");
+$("updTxt").textContent=txt;$("updNotes").innerHTML=u.available?(u.notes||[]).map(function(n){return '<div class="mrow"><div class="nm"><div>★ '+esc(n)+'</div></div></div>'}).join(""):"";
+var busy=st.stage=="download"||st.stage=="install"||st.stage=="checking";$("updBar").style.display=busy?"block":"none";$("updFill").style.width=(st.stage=="install"?100:st.pct||0)+"%";
+$("updGo").style.display=u.available&&!busy&&st.stage!="done"?"inline-block":"none";$("updRestart").style.display=st.stage=="done"?"inline-block":"none";
+clearTimeout(UPT);if(busy)UPT=setTimeout(loadUpd,1200)})}
+function updCheck(){api("/api/update_check",{}).then(function(){setTimeout(loadUpd,1500)})}
+function updRun(){if(!confirm(t("updNow")+"?"))return;api("/api/update_run",{}).then(function(){loadUpd()})}
 function vaultNow(){api("/api/vault_backup",{}).then(function(d){toast(d.ok?"✓ "+d.name:t("noMedia"));loadMore()})}
 function useCode(){var c=$("codeIn").value.trim();if(!c)return;api("/api/order_code",{code:c,f:BQ}).then(function(d){if(!d.ok){toast(t("badCode"));return}toast(tf("bdDone",d.front));loadBouquet()})}
 function importList(){var f=$("impFile").files[0];if(!f)return;var rd=new FileReader();rd.onload=function(){var b64=rd.result.split(",")[1];

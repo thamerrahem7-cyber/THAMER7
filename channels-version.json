@@ -1,0 +1,18 @@
+{
+ "version": "2.0.0",
+ "size": 4100218,
+ "date": "2026-12-04",
+ "url": "https://raw.githubusercontent.com/thamerrahem7-cyber/THAMER7/main/packages/enigma2-plugin-extensions-thamer7channels_2.0.0_all.ipk",
+ "notes_ar": [
+  "التحديث من داخل البلجن بضغطة واحدة (الخدمات ← تحديث البلجن)",
+  "تنبيه تلقائي يومي عند وجود إصدار جديد",
+  "زر تحديث في لوحة الهاتف (المزيد)",
+  "الإصدار يظهر في الإعدادات وبطاقة الخدمات"
+ ],
+ "notes_en": [
+  "Update from inside the plugin in one press (Services > Update)",
+  "Daily automatic check with a notice",
+  "Update button on the phone panel (More)",
+  "Version shown in Settings and on the Services card"
+ ]
+}

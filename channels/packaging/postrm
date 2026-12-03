@@ -1,0 +1,8 @@
+#!/bin/sh
+# remove only this plugin's own folder (never the THAMER 7 skin's folder) - and never during an upgrade
+case "$1" in
+	upgrade|failed-upgrade) exit 0 ;;
+esac
+[ -n "$THAMER7_UPDATING" ] && exit 0
+rm -rf /usr/lib/enigma2/python/Plugins/Extensions/THAMER7CM 2>/dev/null
+exit 0

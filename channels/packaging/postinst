@@ -1,0 +1,3 @@
+#!/bin/sh
+echo "THAMER 7 Channels installed - restart the GUI."
+exit 0

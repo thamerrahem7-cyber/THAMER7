@@ -251,7 +251,8 @@ class T7Dashboard(T7Screen):
 			"signal": (u"!" if bad else u"OK", C["red"] if bad else C["green"]),
 			"smart": ((u"%02d:00" % peak) if peak is not None else u"--", None),
 			"history": (str(len(eng.snapshots())), None),
-			"services": (u"10", None),
+			"services": ((_("up_badge", u"").strip(), C["orange"])
+				if e2.update_known().get("available") else (u"10", None)),
 			"settings": (u":%d" % e2.CFG.port.value if e2.CFG.web.value else u"--", None),
 		}
 		for i, (cid, _g, _c) in enumerate(CARDS):
