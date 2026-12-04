@@ -2,7 +2,7 @@
 # THAMER 7 skin - one line installer
 # wget -q --no-check-certificate https://raw.githubusercontent.com/thamerrahem7-cyber/THAMER7/main/installer.sh -O - | /bin/sh
 
-VERSION="10.2"
+VERSION="10.3"
 IPK="enigma2-plugin-skins-thamer7_${VERSION}_all.ipk"
 URL="https://raw.githubusercontent.com/thamerrahem7-cyber/THAMER7/main/packages/${IPK}"
 URL2="https://github.com/thamerrahem7-cyber/THAMER7/releases/download/v${VERSION}/${IPK}"
