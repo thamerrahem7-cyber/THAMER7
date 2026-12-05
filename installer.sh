@@ -2,7 +2,7 @@
 # THAMER 7 skin - one line installer
 # wget -q --no-check-certificate https://raw.githubusercontent.com/thamerrahem7-cyber/THAMER7/main/installer.sh -O - | /bin/sh
 
-VERSION="10.3"
+VERSION="10.4"
 IPK="enigma2-plugin-skins-thamer7_${VERSION}_all.ipk"
 URL="https://raw.githubusercontent.com/thamerrahem7-cyber/THAMER7/main/packages/${IPK}"
 URL2="https://github.com/thamerrahem7-cyber/THAMER7/releases/download/v${VERSION}/${IPK}"
@@ -12,10 +12,12 @@ echo "============================================"
 echo "   THAMER 7 skin  v${VERSION}  -  installer"
 echo "============================================"
 
-# free space check (about 60 MB needed)
-FREE=$(df -k /usr | awk 'NR==2 {print $4}')
-if [ -n "$FREE" ] && [ "$FREE" -lt 112640 ]; then
-	echo "Not enough free space in flash (need about 110 MB)."
+# free space check (about 160 MB needed)
+# (the old THAMER 7 files are replaced, so their size counts as free; df output may wrap on two lines)
+FREE=$(df -k /usr 2>/dev/null | awk 'NR>1 {v=$4} END {print v}')
+OLD=$(du -sk /usr/share/enigma2/THAMER7 2>/dev/null | awk '{print $1}')
+if [ -n "$FREE" ] && [ $((FREE + ${OLD:-0})) -lt 163840 ]; then
+	echo "Not enough free space in flash (need about 160 MB)."
 	exit 1
 fi
 
